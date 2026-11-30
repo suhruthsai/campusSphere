@@ -5,9 +5,11 @@ import * as THREE from 'three';
 import { Layers, X } from 'lucide-react';
 import { useCampusStore } from '../../store/useCampusStore.js';
 import ClassroomInfoPanel from '../timetable/ClassroomInfoPanel.jsx';
+import { mechEeeStats } from './mechEeeRooms.js';
 // The room walkthrough is a second large 3D scene; load it only when a room is opened
 const RoomInterior3DModal = lazy(() => import('./RoomInterior3DModal.jsx'));
 const HostelInterior3DModal = lazy(() => import('./HostelInterior3DModal.jsx'));
+const MechEEEBlock3DModal = lazy(() => import('./MechEEEBlock3DModal.jsx'));
 import { classroomsApi, joiningApi, leavingApi, servicesApi, timetableApi } from '../../utils/api.js';
 import { PLACE_NAMES } from '../joining/joiningUi.jsx';
 import { Link } from 'react-router-dom';
@@ -305,7 +307,7 @@ const BUILDINGS = [
       ]
     } 
   },
-  { id: 'mecheee',  name: 'Mech & EEE',           type: 'Academic',               depts: ['Mechanical Engg.', 'Electrical & Electronics Engg.'], x: -102, z: 18.5, w: 44, d: 50, rotY: Math.PI, court: { w: 13, d: 13 }, shape: 'box',  color: 0xf59e0b, gate: { x: -102, z: -9 }, link: { x: -102, z: -20 }, stats: { floors: 0, classes: 0, washrooms: 0, staffCabins: 0, labs: 0 } },
+  { id: 'mecheee',  name: 'Mech & EEE',           type: 'Academic',               depts: ['Mechanical Engg.', 'Electrical & Electronics Engg.'], x: -102, z: 18.5, w: 44, d: 50, rotY: Math.PI, court: { w: 13, d: 13 }, shape: 'box',  color: 0xf59e0b, gate: { x: -102, z: -9 }, link: { x: -102, z: -20 }, stats: mechEeeStats() },   // floor-plan cards from mechEeeRooms.js (campus video + college website)
   { 
     id: 'civilit', name: 'Civil & IT Block', type: 'Academic', depts: ['Civil Engineering', 'Information Technology', 'Admin Office', "Principal's Office", 'Accounts'], x: -158, z: 20, w: 46, d: 47, rotY: Math.PI, court: { w: 14, d: 14 }, shape: 'box', color: 0x10b981, gate: { x: -158, z: -6 }, link: { x: -158, z: -20 }, 
     stats: { 
@@ -550,6 +552,7 @@ export default function SuhruthDigitalTwin() {
   const [selectedRoom, setSelectedRoom]         = useState(null);
   const [room3DModal, setRoom3DModal]           = useState(null);
   const [hostelTour, setHostelTour]             = useState(null);   // 'boyshostel' | 'girlshostel' while the hostel 3D view is open
+  const [mechRoomId, setMechRoomId]             = useState(null);   // Mech & EEE in 3D: a room id (from its card), 'PLAN' for the 3D floor plan
   const [room3DModalTime, setRoom3DModalTime]   = useState(null);
   // Pause the campus render loop while the room walkthrough covers it
   const room3DOpenRef = useRef(false);
@@ -5212,6 +5215,14 @@ export default function SuhruthDigitalTwin() {
                     >
                       👀 Floor Plan Layout
                     </button>
+                    {selectedBuilding.id === 'mecheee' && (
+                      <button
+                        onClick={() => setMechRoomId('PLAN')}
+                        className="w-full rounded-md bg-[#00E5FF]/10 border border-[#00E5FF]/40 py-1.5 text-xs font-bold text-[#7fe8f5] transition hover:bg-[#00E5FF]/20 flex items-center justify-center gap-2"
+                      >
+                        🧭 3D Floor Plan · around the courtyard
+                      </button>
+                    )}
                     {(() => {
                       // A real classroom of this building (the walkthrough needs a room from the room list)
                       const room = (buildingRooms[selectedBuilding.id] || []).find((r) => r.location_type === 'CLASSROOM')
@@ -5330,7 +5341,7 @@ export default function SuhruthDigitalTwin() {
                           className={`${colSpan} flex flex-col justify-between p-3.5 rounded-xl border ${bgColor} ${borderColor} shadow-inner min-h-[110px] transition-all hover:border-cyan-400 group relative`}
                         >
                           <div 
-                            onClick={() => setSelectedRoom({ ...room, floor: floorData.floor })}
+                            onClick={() => (room.mechRoom ? setMechRoomId(room.mechRoom) : setSelectedRoom({ ...room, floor: floorData.floor }))}
                             className="cursor-pointer flex flex-col items-center flex-1"
                           >
                             <span className="text-2xl mb-1.5">{icon}</span>
@@ -5338,7 +5349,7 @@ export default function SuhruthDigitalTwin() {
                           </div>
 
                           <div className="mt-2.5 pt-2 border-t border-white/10 flex gap-1.5">
-                            {!isNonTimetableCard && (
+                            {!isNonTimetableCard && !room.mechRoom && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -5354,7 +5365,8 @@ export default function SuhruthDigitalTwin() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setRoom3DModal({ ...room, floor: floorData.floor, id: room.id || room.label });
+                                if (room.mechRoom) setMechRoomId(room.mechRoom);
+                                else setRoom3DModal({ ...room, floor: floorData.floor, id: room.id || room.label });
                               }}
                               className="flex-1 rounded bg-cyan-500/30 hover:bg-cyan-500/50 border border-cyan-400 text-[10px] font-mono font-bold text-cyan-200 py-1 transition text-center shadow-sm"
                             >
@@ -5401,6 +5413,14 @@ export default function SuhruthDigitalTwin() {
             setRoom3DModalTime(slot);
           }}
         />,
+        document.body
+      )}
+
+      {/* ── Mech & EEE Block: a room from the floor-plan layout, in 3D ──────────────────── */}
+      {mechRoomId && createPortal(
+        <Suspense fallback={null}>
+          <MechEEEBlock3DModal roomId={mechRoomId === 'PLAN' ? null : mechRoomId} onClose={() => setMechRoomId(null)} />
+        </Suspense>,
         document.body
       )}
 

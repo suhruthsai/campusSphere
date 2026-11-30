@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { X, BedDouble, Snowflake, Fan, ShieldCheck, UtensilsCrossed, ShowerHead, DoorOpen } from 'lucide-react';
+import { mat, canvasTexture, tileTexture, labelSprite, box, cyl } from './interiorKit.js';
 
 const HOSTELS = {
   boyshostel:  { name: 'Boys Hostel',  beds: 630, perFloor: 126, floors: 'Ground floor + 5 floors of rooms', color: '#3B82F6' },
@@ -32,20 +33,7 @@ const SCENES = [
     facts: ['Common washroom on each floor', 'Showers and toilets in separate cubicles, wash basins on their own', 'An accessible washroom, with ramps outside', 'Hot water piped round the clock from rooftop heat pumps'] },
 ];
 
-// ── Materials and small builders ──────────────────────────────────────────────
-const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, ...o });
-
-function canvasTexture(w, h, draw, repeat) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
-  t.anisotropy = 4;
-  return t;
-}
-
+// ── Hostel-specific textures (shared helpers come from interiorKit) ───────────
 /** Navy mattress with a white floral print, as in the video. */
 const mattressTexture = () => canvasTexture(256, 256, (g, w, h) => {
   g.fillStyle = '#26337a'; g.fillRect(0, 0, w, h);
@@ -59,47 +47,6 @@ const mattressTexture = () => canvasTexture(256, 256, (g, w, h) => {
     }
   }
 }, [1, 2]);
-
-const tileTexture = (base, line, n = 8) => canvasTexture(256, 256, (g, w, h) => {
-  g.fillStyle = base; g.fillRect(0, 0, w, h);
-  g.strokeStyle = line; g.lineWidth = 2;
-  for (let i = 0; i <= n; i++) {
-    const p = (i / n) * w;
-    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
-    g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
-  }
-});
-
-function labelSprite(text, { size = 0.32, bg = 'rgba(15,23,42,0.86)', fg = '#ffffff' } = {}) {
-  const pad = 18, font = 'bold 44px system-ui, sans-serif';
-  const probe = document.createElement('canvas').getContext('2d');
-  probe.font = font;
-  const tw = Math.ceil(probe.measureText(text).width);
-  const tex = canvasTexture(tw + pad * 2, 64, (g, w, h) => {
-    g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, w, h, 14); g.fill();
-    g.fillStyle = fg; g.font = font; g.textBaseline = 'middle'; g.fillText(text, pad, h / 2 + 2);
-  });
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-  sp.scale.set(size * ((tw + pad * 2) / 64), size, 1);
-  sp.renderOrder = 10;
-  return sp;
-}
-
-function box(parent, w, h, d, material, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  m.position.set(x, y, z);
-  m.castShadow = true; m.receiveShadow = true;
-  parent.add(m);
-  return m;
-}
-
-function cyl(parent, rTop, rBot, h, material, x, y, z, seg = 16) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, seg), material);
-  m.position.set(x, y, z);
-  m.castShadow = true; m.receiveShadow = true;
-  parent.add(m);
-  return m;
-}
 
 // Shared palette (from the video)
 function palette() {
