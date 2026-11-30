@@ -174,7 +174,7 @@ def _progress(adm, payments, originals) -> list[dict]:
         ("details", "Joining details", "frontgate", not _missing_fields(adm)),
         ("documents", "Upload documents", "civilit", submitted),
         ("verification", "Office verification", "civilit", adm.status in ("verified", "enrolled")),
-        ("fees", "Pay college fees", "Bank & ATM", paid),
+        ("fees", "Pay college fees", "civilit", paid),   # Accounts section, Civil & IT Block
         ("originals", "Hand in original TC", "civilit", tc_in),
         ("enrolled", "Enrolment", department_building(adm.branch) if adm.branch else "civilit", adm.status == "enrolled"),
     ]

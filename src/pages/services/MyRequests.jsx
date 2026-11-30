@@ -15,7 +15,7 @@ import { leavingApi, servicesApi } from '../../utils/api.js';
 const COUNTERS = [
   { id: 'civilit', name: 'Admin Office', docs: 'Bonafide, TC, Conduct, Course Completion, Medium of Instruction', where: 'Civil & IT Block' },
   { id: 'placement', name: 'Placement Cell', docs: 'No Objection Certificate (NOC)', where: 'Beside the Library' },
-  { id: 'exam', name: 'Exam Cell', docs: 'Provisional Certificate, CMM, Official Transcripts', where: 'Examination Department' },
+  { id: 'exam', name: 'Exam Cell', docs: 'Provisional Certificate, CMM, Official Transcripts', where: 'Examination Branch' },
 ];
 
 export default function MyRequests() {
@@ -104,7 +104,7 @@ export default function MyRequests() {
             ))}
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            Tip: on the <Link to="/" className="text-cyan-300 hover:underline">campus twin</Link>, click the Civil &amp; IT Block, the Placement Cell or the Examination Department to visit its counter.
+            Tip: on the <Link to="/" className="text-cyan-300 hover:underline">campus twin</Link>, click the Civil &amp; IT Block, the Placement Cell or the Examination Branch to visit its counter.
           </p>
           <Link to="/leaving" className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300 transition hover:bg-white/5">
             <LogOut size={15} className="text-amber-300" />

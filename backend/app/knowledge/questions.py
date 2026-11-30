@@ -77,7 +77,7 @@ QUESTIONS = {
         ("What research and development work happens here?", ["r & d", "research"]),
         ("Which MoUs has the college signed?", ["mou"]),
         ("How do alumni stay connected with the college?", ["alumni"]),
-        ("Is there a bank or ATM on campus?", ["bank", "atm"]),
+        ("Is there a startup incubation centre on campus?", ["incubation", "incubator"]),
     ],
     "administration": [
         ("Where are the AICTE mandatory disclosures?", ["aicte", "mandatory disclosure"]),

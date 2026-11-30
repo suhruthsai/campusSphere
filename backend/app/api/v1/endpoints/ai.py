@@ -27,7 +27,7 @@ router = APIRouter()
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 VALID_BUILDINGS = [
-    "R&D", "Canteen", "CAD Lab", "Examination Department", "S&H Block",
+    "R&D", "Canteen", "CAD Lab", "Examination Branch", "S&H Block",
     "ECE", "CSE", "Mech & EEE", "Civil & IT",
     "Library", "Placement Cell", "Auditorium", "MVSR Engineering College (Main Gate)", "Back Gate", "Security Room",
 ]

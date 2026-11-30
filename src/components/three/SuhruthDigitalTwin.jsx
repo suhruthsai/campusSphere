@@ -7,6 +7,7 @@ import { useCampusStore } from '../../store/useCampusStore.js';
 import ClassroomInfoPanel from '../timetable/ClassroomInfoPanel.jsx';
 // The room walkthrough is a second large 3D scene; load it only when a room is opened
 const RoomInterior3DModal = lazy(() => import('./RoomInterior3DModal.jsx'));
+const HostelInterior3DModal = lazy(() => import('./HostelInterior3DModal.jsx'));
 import { classroomsApi, joiningApi, leavingApi, servicesApi, timetableApi } from '../../utils/api.js';
 import { PLACE_NAMES } from '../joining/joiningUi.jsx';
 import { Link } from 'react-router-dom';
@@ -143,7 +144,7 @@ const STUDENT_PROFILES = [
   { id: 'student_2', name: 'Jordan', dept: 'Architecture (4th Yr)', activity: 'Sketching buildings' },
   { id: 'student_3', name: 'Casey', dept: 'Business (3rd Yr)', activity: 'Pitching startup ideas' },
   { id: 'student_4', name: 'Taylor', dept: 'Arts (1st Yr)', activity: 'Relaxing near Central Park' },
-  { id: 'student_5', name: 'Sneha Reddy', dept: 'Civil Engineering (4th Yr)', activity: 'Going to Examination Dept' },
+  { id: 'student_5', name: 'Sneha Reddy', dept: 'Civil Engineering (4th Yr)', activity: 'Going to Examination Branch' },
   { id: 'student_6', name: 'Karthik Nair', dept: 'Science & Humanities (1st Yr)', activity: 'Relaxing near Central Park' },
   { id: 'student_7', name: 'Meera Joshi', dept: 'Computer Science (2nd Yr)', activity: 'Walking from Back Gate' },
 ];
@@ -197,7 +198,7 @@ const BUILDINGS = [
     } 
   },
   { 
-    id: 'exam', name: 'Examination Department', type: 'Admin', depts: ['Examination Department'], x: -105, z: 110, w: 42, d: 23, rotY: Math.PI, shape: 'box', color: 0xec4899, gate: { x: -105, z: 96.5 }, link: { x: -129.5, z: 96.5 }, 
+    id: 'exam', name: 'Examination Branch', type: 'Admin', depts: ['Examination Branch'], x: -105, z: 110, w: 42, d: 23, rotY: Math.PI, shape: 'box', color: 0xec4899, gate: { x: -105, z: 96.5 }, link: { x: -129.5, z: 96.5 }, 
     stats: { 
       floors: 4, classes: 15, washrooms: 4, staffCabins: 1, labs: 1, 
       layoutData: [
@@ -274,7 +275,7 @@ const BUILDINGS = [
     } 
   },
   { 
-    id: 'cse', name: 'CSE', type: 'Academic', depts: ['Computer Science Engg.'], x: -50, z: 19.5, w: 34, d: 46, rotY: Math.PI, court: { w: 10, d: 7 }, shape: 'box', color: 0x8b5cf6, gate: { x: -50, z: -6 }, link: { x: -50, z: -20 }, 
+    id: 'cse', name: 'CSE', type: 'Academic', depts: ['Computer Science Engg.', 'CSE (AI & ML)', 'CSE (Data Science)', 'IoT', 'Cyber Security'], x: -50, z: 19.5, w: 34, d: 46, rotY: Math.PI, court: { w: 10, d: 7 }, shape: 'box', color: 0x8b5cf6, gate: { x: -50, z: -6 }, link: { x: -50, z: -20 }, 
         stats: { 
       floors: 3, classes: 16, washrooms: 6, staffCabins: 5, labs: 8, 
       layoutData: [
@@ -306,7 +307,7 @@ const BUILDINGS = [
   },
   { id: 'mecheee',  name: 'Mech & EEE',           type: 'Academic',               depts: ['Mechanical Engg.', 'Electrical & Electronics Engg.'], x: -102, z: 18.5, w: 44, d: 50, rotY: Math.PI, court: { w: 13, d: 13 }, shape: 'box',  color: 0xf59e0b, gate: { x: -102, z: -9 }, link: { x: -102, z: -20 }, stats: { floors: 0, classes: 0, washrooms: 0, staffCabins: 0, labs: 0 } },
   { 
-    id: 'civilit', name: 'Civil & IT Block', type: 'Academic', depts: ['Civil Engineering', 'Information Technology'], x: -158, z: 20, w: 46, d: 47, rotY: Math.PI, court: { w: 14, d: 14 }, shape: 'box', color: 0x10b981, gate: { x: -158, z: -6 }, link: { x: -158, z: -20 }, 
+    id: 'civilit', name: 'Civil & IT Block', type: 'Academic', depts: ['Civil Engineering', 'Information Technology', 'Admin Office', "Principal's Office", 'Accounts'], x: -158, z: 20, w: 46, d: 47, rotY: Math.PI, court: { w: 14, d: 14 }, shape: 'box', color: 0x10b981, gate: { x: -158, z: -6 }, link: { x: -158, z: -20 }, 
     stats: { 
       floors: 3, classes: 8, washrooms: 6, staffCabins: 4, labs: 8, 
       layoutData: [
@@ -404,9 +405,9 @@ const BUILDINGS = [
   { id: 'frontgate', name: 'MVSR Engineering College',    type: 'Entrance',               depts: [],                                                     x: -229, z: -25, w: 8, d: 30,  rotY: Math.PI,     gateSpan: 30, shape: 'box',  color: 0x334155, gate: { x: -225, z: -20 }, link: { x: -189, z: -20 } },
   { id: 'backgate',  name: 'Back Gate',             type: 'Entrance',               depts: [],                                                     x: 20,  z: -79, w: 40, d: 8,   rotY: Math.PI / 2, gateSpan: 40, shape: 'box',  color: 0x334155, gate: { x: 20,  z: -76 }, link: { x: 20, z: -70 } },
   // Hostels are turned 90° to face east, so w is their north-south length and d their east-west depth.
-  { id: 'boyshostel',name: 'Boys Hostel',           type: 'Hostel',                 depts: ['Accommodation'],                                      x: -190.5, z: -58, w: 39, d: 25, rotY: Math.PI / 2, shape: 'box',  color: 0x3b82f6, gate: { x: -176, z: -58 }, link: { x: -176, z: -30 } },
-  { id: 'girlshostel',name:'Girls Hostel',          type: 'Hostel',                 depts: ['Accommodation'],                                      x: -208, z: 77.5, w: 69, d: 30, rotY: Math.PI / 2, shape: 'box',  color: 0xec4899, gate: { x: -191, z: 77.5 }, link: { x: -189, z: 77.5 } },
-  { id: 'security',  name: 'Security Room',         type: 'Admin',                  depts: ['Security'],                                           x: -215, z: -40, w: 6,  d: 6,  shape: 'box',  color: 0x475569, gate: { x: -215, z: -36.5 }, link: { x: -215, z: -30 } },
+  { id: 'boyshostel',name: 'Boys Hostel',           type: 'Hostel',                 depts: ['Accommodation'],                                      x: -208, z: 77.5, w: 69, d: 30, rotY: Math.PI / 2, shape: 'box',  color: 0x3b82f6, gate: { x: -191, z: 77.5 }, link: { x: -189, z: 77.5 } },
+  { id: 'girlshostel',name:'Girls Hostel',          type: 'Hostel',                 depts: ['Accommodation'],                                      x: -194.25, z: -58, w: 39, d: 32.5, rotY: Math.PI / 2, shape: 'box',  color: 0xec4899, gate: { x: -176, z: -58 }, link: { x: -176, z: -30 } },
+  { id: 'security',  name: 'Security Room',         type: 'Admin',                  depts: ['Security'],                                           x: -219, z: -25, w: 6,  d: 4,  shape: 'box',  color: 0x475569, gate: { x: -219, z: -27.5 }, link: { x: -219, z: -30 } }   // in the middle of the main gate, between the in and out lanes,
 ];
 
 // Boundary wall runs [x1, z1, x2, z2], traced from the OSM campus outline. The gaps at
@@ -453,7 +454,6 @@ const GROUNDS = [
   { name: 'Basketball Court',   x: 6,    z: 69,   w: 18,  d: 30,  shape: 'box',  color: 0x2F7D4F, hideLabel: true },
   { name: 'Rock Garden',        x: -211, z: 15,   w: 32,  d: 46,  shape: 'box',  color: 0x6FA85A },
   // Smaller structures seen on satellite imagery (not named in any source)
-  { name: 'Bank & ATM',         x: -211, z: -55,  w: 15,  d: 17,  h: 4,   shape: 'box', color: 0xCBD5E1 },
   { name: 'S&H Annex',          x: -163.5, z: 112, w: 40, d: 13,  h: 4,   shape: 'box', color: 0xE2E8F0, hideLabel: true },
   { name: 'Workshop Shed',      x: -76,  z: 88,   w: 13,  d: 48,  h: 5,   shape: 'box', color: 0x6B7280, hideLabel: true },
   // Public roads outside the wall
@@ -488,12 +488,12 @@ const NODES = {
   // Back gate lane (x = 20)
   V_GATE: { x: 20, z: -70 }, V_N: { x: 20, z: -30 }, V_S: { x: 20, z: -20 },
   // Boulevard, north lane (z = -30)
-  N_LIB: { x: -63, z: -30 }, N_PLC: { x: -33, z: -30 }, N_AUD: { x: -139, z: -30 }, N_BOYS: { x: -176, z: -30 }, N_W: { x: -189, z: -30 }, N_SEC: { x: -215, z: -30 },
+  N_LIB: { x: -63, z: -30 }, N_PLC: { x: -33, z: -30 }, N_AUD: { x: -139, z: -30 }, N_GIRLS: { x: -176, z: -30 }, N_W: { x: -189, z: -30 }, N_SEC: { x: -219, z: -30 },
   // Boulevard, south lane (z = -20)
   L_ECE: { x: -7, z: -20 }, P3_N: { x: -28.75, z: -20 }, L_CSE: { x: -50, z: -20 }, L_MID: { x: -63, z: -20 }, P2_N: { x: -73.5, z: -20 },
   L_MECH: { x: -102, z: -20 }, P1_N: { x: -129.5, z: -20 }, L_CIV: { x: -158, z: -20 }, W_N: { x: -189, z: -20 },
   // West road (x = -189)
-  W_S: { x: -189, z: 47 }, W_GIRLS: { x: -189, z: 77.5 },
+  W_S: { x: -189, z: 47 }, W_BOYS: { x: -189, z: 77.5 },
   // South road (z = 47)
   S_SH: { x: -162.5, z: 47 }, P1_S: { x: -129.5, z: 47 }, S_CAD: { x: -106, z: 47 }, P2_S: { x: -73.5, z: 47 },
   S_CANT: { x: -40, z: 47 }, P3_S: { x: -28.75, z: 47 }, S_RND: { x: -14, z: 47 }, E_S: { x: 20, z: 47 },
@@ -505,18 +505,18 @@ const NODES = {
 
 const EDGE_LIST = [
   ['V_GATE', 'D_LANE'], ['D_LANE', 'V_N'], ['D_LANE', 'D_TURN'], ['D_TURN', 'PK_N'], ['V_N', 'V_S'],
-  ['V_N', 'N_PLC'], ['N_PLC', 'N_LIB'], ['N_LIB', 'N_AUD'], ['N_AUD', 'N_BOYS'], ['N_BOYS', 'N_W'], ['N_W', 'N_SEC'],
+  ['V_N', 'N_PLC'], ['N_PLC', 'N_LIB'], ['N_LIB', 'N_AUD'], ['N_AUD', 'N_GIRLS'], ['N_GIRLS', 'N_W'], ['N_W', 'N_SEC'],
   ['V_S', 'L_ECE'], ['L_ECE', 'P3_N'], ['P3_N', 'L_CSE'], ['L_CSE', 'L_MID'], ['L_MID', 'P2_N'], ['P2_N', 'L_MECH'],
   ['L_MECH', 'P1_N'], ['P1_N', 'L_CIV'], ['L_CIV', 'W_N'],
   ['N_W', 'W_N'], ['N_LIB', 'L_MID'],
-  ['W_N', 'W_S'], ['W_S', 'W_GIRLS'],
+  ['W_N', 'W_S'], ['W_S', 'W_BOYS'],
   ['W_S', 'S_SH'], ['S_SH', 'P1_S'], ['P1_S', 'S_CAD'], ['S_CAD', 'P2_S'], ['P2_S', 'S_CANT'],
    ['S_CANT', 'P3_S'], ['P3_S', 'S_RND'], ['S_RND', 'E_S'],
   ['P1_N', 'P1_S'], ['P2_N', 'P2_S'], ['P3_N', 'P3_S'], ['P1_S', 'I_EXAM'],
   ['V_S', 'E_S'],
-  ['backgate', 'V_GATE'], ['security', 'N_SEC'], ['lib', 'N_LIB'], ['boyshostel', 'N_BOYS'],
+  ['backgate', 'V_GATE'], ['security', 'N_SEC'], ['lib', 'N_LIB'], ['boyshostel', 'W_BOYS'],
   ['frontgate', 'W_N'], ['civilit', 'L_CIV'], ['mecheee', 'L_MECH'], ['cse', 'L_CSE'], ['ece', 'L_ECE'],
-  ['girlshostel', 'W_GIRLS'], ['sh', 'S_SH'], ['exam', 'I_EXAM'], ['cad', 'S_CAD'],
+  ['girlshostel', 'N_GIRLS'], ['sh', 'S_SH'], ['exam', 'I_EXAM'], ['cad', 'S_CAD'],
   ['cant', 'S_CANT'], ['rnd', 'S_RND'], ['aud', 'N_AUD'], ['placement', 'N_PLC'],
 ];
 
@@ -549,6 +549,7 @@ export default function SuhruthDigitalTwin() {
   const [visualizerFloor, setVisualizerFloor]   = useState(0);
   const [selectedRoom, setSelectedRoom]         = useState(null);
   const [room3DModal, setRoom3DModal]           = useState(null);
+  const [hostelTour, setHostelTour]             = useState(null);   // 'boyshostel' | 'girlshostel' while the hostel 3D view is open
   const [room3DModalTime, setRoom3DModalTime]   = useState(null);
   // Pause the campus render loop while the room walkthrough covers it
   const room3DOpenRef = useRef(false);
@@ -1043,8 +1044,8 @@ export default function SuhruthDigitalTwin() {
       // Just inside the main gate
       [-212, -13, [
         { label: 'Academic Blocks · Library', heading: 'east' },
-        { label: 'Boys Hostel · Bank', heading: 'north' },
-        { label: 'Girls Hostel · S&H · Exam', heading: 'south' },
+        { label: 'Girls Hostel · Auditorium', heading: 'north' },
+        { label: 'Boys Hostel · S&H · Exam', heading: 'south' },
       ]],
       // In front of CSE, by the CSE-ECE road
       [-37, -12, [
@@ -3558,7 +3559,7 @@ export default function SuhruthDigitalTwin() {
         grp.rotation.y = b.rotY ?? -Math.PI / 2; // Front (local +z) faces the college
         grp.children.forEach(c => { if (c !== f1) c.visible = false; });
 
-        const hFloors   = 6;
+        const hFloors   = 6;   // both hostels: ground floor of common facilities + 5 floors of rooms (college hostel tour video)
         const hFloorH   = FLOOR_H;
         const hTotalH   = hFloors * hFloorH;
         const hW        = b.w;
@@ -3947,7 +3948,7 @@ export default function SuhruthDigitalTwin() {
       },
     };
 
-    // Joining Day: one gold beacon over the joinee's next stop (a building or the Bank & ATM)
+    // Joining Day: one gold beacon over the joinee's next stop (a building or a named ground)
     let questToken = null;
     questApiRef.current = {
       set(place, text) {
@@ -5136,6 +5137,14 @@ export default function SuhruthDigitalTwin() {
             </button>
             <h3 className="text-sm sm:text-base font-bold text-white mb-0.5 pr-6">{selectedBuilding.name}</h3>
             <p className="font-mono text-[10px] font-bold text-[#7fa8d6] uppercase tracking-wider mb-2">{selectedBuilding.type}</p>
+            {(selectedBuilding.id === 'boyshostel' || selectedBuilding.id === 'girlshostel') && (
+              <button
+                onClick={() => setHostelTour(selectedBuilding.id)}
+                className="mb-2 flex w-full items-center justify-center gap-2 rounded-md border border-sky-300/50 bg-sky-500/15 py-1.5 text-xs font-bold text-sky-100 transition hover:bg-sky-500/25"
+              >
+                🛏️ Explore rooms in 3D
+              </button>
+            )}
             {COUNTER_NAMES[selectedBuilding.id] && (
               <button
                 onClick={() => setCounterOpen(selectedBuilding.id)}
@@ -5144,9 +5153,9 @@ export default function SuhruthDigitalTwin() {
                 🏛️ {COUNTER_NAMES[selectedBuilding.id]} · open the counter
               </button>
             )}
-            {user?.role === 'student' && (selectedBuilding.id === 'frontgate' || selectedBuilding.id === 'Bank & ATM' || selectedBuilding.quest) && (
+            {user?.role === 'student' && (selectedBuilding.id === 'frontgate' || selectedBuilding.quest) && (
               <Link to="/joining" className="mb-2 block w-full rounded-md border border-amber-300/60 bg-amber-400/15 py-1.5 text-center text-xs font-bold text-amber-200 transition hover:bg-amber-400/25">
-                {selectedBuilding.id === 'Bank & ATM' ? '🏦 Pay college fees' : selectedBuilding.quest ? '🎓 Continue joining' : '🚪 Joining desk · new students'} →
+                {selectedBuilding.quest ? '🎓 Continue joining' : '🚪 Joining desk · new students'} →
               </Link>
             )}
             {selectedBuilding.clearance && (
@@ -5392,6 +5401,14 @@ export default function SuhruthDigitalTwin() {
             setRoom3DModalTime(slot);
           }}
         />,
+        document.body
+      )}
+
+      {/* ── Hostel rooms and common areas in 3D ─────────────────────────────────────────── */}
+      {hostelTour && createPortal(
+        <Suspense fallback={null}>
+          <HostelInterior3DModal hostelId={hostelTour} onClose={() => setHostelTour(null)} />
+        </Suspense>,
         document.body
       )}
 

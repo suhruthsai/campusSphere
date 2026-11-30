@@ -28,9 +28,9 @@ export function AdmissionBadge({ status }) {
 export const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 export const PLACE_NAMES = {
-  frontgate: 'Main Gate', civilit: 'Admin Office', 'Bank & ATM': 'Bank & ATM',
+  frontgate: 'Main Gate', civilit: 'Admin Office',
   cse: 'CSE Block', ece: 'ECE Block', mecheee: 'Mech & EEE Block', sh: 'S&H Block',
-  lib: 'Library', exam: 'Examination Department', placement: 'Placement Cell',
+  lib: 'Library', exam: 'Examination Branch', placement: 'Placement Cell',
   cant: 'Canteen & Sports Block', 'Parking (Buses)': 'Bus parking',
 };
 const STAMP_ICONS = ['🚪', '📄', '🔍', '🏦', '📜', '🎓'];

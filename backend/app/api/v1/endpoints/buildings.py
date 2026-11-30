@@ -16,19 +16,19 @@ public_router = APIRouter()   # the building list the open campus map needs (no 
 # MVSR Nadergul buildings, with the same ids as the 3D twin. Seeded into the database once;
 # after that the admin edits them under Admin → Buildings.
 SEED_BUILDINGS = [
-    {"id": "cse",         "name": "CSE Block",              "type": "Academic",               "floors": 3, "capacity": 600, "color": "#00E5FF", "departments": ["Computer Science Engg."]},
+    {"id": "cse",         "name": "CSE Block",              "type": "Academic",               "floors": 3, "capacity": 600, "color": "#00E5FF", "departments": ["Computer Science Engg.", "CSE (AI & ML)", "CSE (Data Science)", "IoT", "Cyber Security"]},
     {"id": "ece",         "name": "ECE Block",              "type": "Academic",               "floors": 2, "capacity": 550, "color": "#7B61FF", "departments": ["Electronics & Communication Engg."]},
     {"id": "mecheee",     "name": "Mech & EEE Block",       "type": "Academic",               "floors": 3, "capacity": 500, "color": "#F59E0B", "departments": ["Mechanical Engg.", "Electrical & Electronics Engg."]},
-    {"id": "civilit",     "name": "Civil & IT Block",       "type": "Academic",               "floors": 3, "capacity": 800, "color": "#10B981", "departments": ["Civil Engineering", "Information Technology"]},
+    {"id": "civilit",     "name": "Civil & IT Block",       "type": "Academic",               "floors": 3, "capacity": 800, "color": "#10B981", "departments": ["Civil Engineering", "Information Technology", "Admin Office", "Principal's Office", "Accounts"]},
     {"id": "sh",          "name": "S&H Block",              "type": "Academic",               "floors": 4, "capacity": 400, "color": "#A78BFA", "departments": ["Science & Humanities"]},
-    {"id": "exam",        "name": "Examination Department", "type": "Admin",                  "floors": 4, "capacity": 200, "color": "#EC4899", "departments": ["Examination Department"]},
+    {"id": "exam",        "name": "Examination Branch",     "type": "Admin",                  "floors": 4, "capacity": 1200, "color": "#EC4899", "departments": ["Examination Branch"]},
     {"id": "lib",         "name": "Library",                "type": "Library",                "floors": 2, "capacity": 140, "color": "#F472B6", "departments": ["Library"]},
     {"id": "placement",   "name": "Placement Cell",         "type": "Admin",                  "floors": 3, "capacity": 150, "color": "#38BDF8", "departments": ["Training & Placement"]},
     {"id": "rnd",         "name": "R&D Block",              "type": "Research & Development", "floors": 2, "capacity": 300, "color": "#7B61FF", "departments": ["Research & Development"]},
     {"id": "cad",         "name": "CAD Lab",                "type": "Lab",                    "floors": 1, "capacity": 70,  "color": "#38BDF8", "departments": ["CAD Lab"]},
     {"id": "cant",        "name": "Canteen & Sports Block", "type": "Canteen",                "floors": 2, "capacity": 250, "color": "#FB7185", "departments": ["Canteen", "Sports & Fine Arts"]},
-    {"id": "boyshostel",  "name": "Boys Hostel",            "type": "Hostel",                 "floors": 3, "capacity": 300, "color": "#3B82F6", "departments": ["Accommodation"]},
-    {"id": "girlshostel", "name": "Girls Hostel",           "type": "Hostel",                 "floors": 3, "capacity": 300, "color": "#EC4899", "departments": ["Accommodation"]},
+    {"id": "boyshostel",  "name": "Boys Hostel",            "type": "Hostel",                 "floors": 6, "capacity": 630, "color": "#3B82F6", "departments": ["Accommodation"]},
+    {"id": "girlshostel", "name": "Girls Hostel",           "type": "Hostel",                 "floors": 6, "capacity": 415, "color": "#EC4899", "departments": ["Accommodation"]},
 ]
 
 

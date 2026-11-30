@@ -15,23 +15,18 @@ PLACES = {
         "name": "Main Gate", "kind": "entrance", "node": "frontgate", "look": (-229, -25),
         "short": "the main entrance, on the Badangpet-Nadergul main road",
         "about": "The main entrance of MVSR Engineering College, on the Badangpet-Nadergul main road. The Security "
-                 "Room and a bank branch with an ATM are right beside it.",
+                 "Room stands in the middle, just inside the gate, between the way in and the way out.",
         "tour": {
-            "en-IN": "Welcome to MVSR Engineering College, Nadergul! This is the main gate, and the Security Room and a bank with an ATM are right beside it.",
-            "hi-IN": "एमवीएसआर इंजीनियरिंग कॉलेज, नादरगुल में आपका स्वागत है! यह मुख्य द्वार है, और इसके पास ही सुरक्षा कक्ष और एटीएम वाला बैंक है।",
-            "te-IN": "ఎంవీఎస్ఆర్ ఇంజినీరింగ్ కాలేజీ, నాదర్‌గుల్‌కి స్వాగతం! ఇది ప్రధాన ద్వారం; దీని పక్కనే సెక్యూరిటీ రూమ్, ఏటీఎం ఉన్న బ్యాంక్ ఉన్నాయి.",
+            "en-IN": "Welcome to MVSR Engineering College, Nadergul! This is the main gate, and the Security Room stands in the middle, just inside it, between the way in and the way out.",
+            "hi-IN": "एमवीएसआर इंजीनियरिंग कॉलेज, नादरगुल में आपका स्वागत है! यह मुख्य द्वार है, और इसके ठीक अंदर बीच में, आने और जाने के रास्तों के बीच, सुरक्षा कक्ष है।",
+            "te-IN": "ఎంవీఎస్ఆర్ ఇంజినీరింగ్ కాలేజీ, నాదర్‌గుల్‌కి స్వాగతం! ఇది ప్రధాన ద్వారం; దీని లోపల మధ్యలో, లోపలికి వచ్చే దారికి బయటికి వెళ్లే దారికి మధ్య సెక్యూరిటీ రూమ్ ఉంది.",
         },
     },
     "security": {
-        "name": "Security Room", "kind": "service", "node": "security", "look": (-215, -40),
-        "short": "the campus security staff's room, beside the main gate",
-        "about": "The room of the campus security staff, beside the main gate.",
-    },
-    "bank": {
-        "name": "Bank & ATM", "kind": "service", "node": "security", "look": (-211, -55),
-        "short": "a bank branch with an ATM, near the main gate",
-        "about": "A bank branch with an ATM on campus, near the main gate and the Security Room. Useful for paying "
-                 "fees in person or withdrawing cash.",
+        "name": "Security Room", "kind": "service", "node": "security", "look": (-219, -25),
+        "short": "the campus security staff's room, in the middle of the main gate",
+        "about": "The room of the campus security staff, in the middle of the main gate, just inside it, between the "
+                 "way in and the way out.",
     },
     "rockgarden": {
         "name": "Rock Garden", "kind": "garden", "node": "W_N", "look": (-211, 15),
@@ -70,13 +65,14 @@ PLACES = {
     },
     "cse": {
         "name": "CSE Block", "kind": "academic", "node": "cse", "look": (-50, 19.5),
-        "short": "the Computer Science department: classrooms and computer labs",
-        "about": "The Computer Science & Engineering department, 3 floors: classrooms, computer labs (OS Lab, Web "
-                 "Programming Lab, MPMC Lab and more), teacher cabins and the HOD's cabin. Solar panels on the roof.",
+        "short": "Computer Science, CSE (AI & ML), CSE (Data Science), IoT and Cyber Security: classrooms and computer labs",
+        "about": "The Computer Science & Engineering block, 3 floors, home to CSE and its specialisations: CSE (AI & ML), "
+                 "CSE (Data Science), IoT and Cyber Security. Classrooms, computer labs (OS Lab, Web Programming Lab, "
+                 "MPMC Lab and more), teacher cabins and the HOD's cabin. Solar panels on the roof.",
         "tour": {
-            "en-IN": "This is the CSE Block of the Computer Science department, with three floors of classrooms and computer labs like the OS, Web Programming and MPMC labs. Its roof carries solar panels.",
-            "hi-IN": "यह कंप्यूटर साइंस विभाग का सीएसई ब्लॉक है, तीन मंज़िलों में कक्षाएँ और ओएस, वेब प्रोग्रामिंग, एमपीएमसी जैसी कंप्यूटर लैब। इसकी छत पर सोलर पैनल लगे हैं।",
-            "te-IN": "ఇది కంప్యూటర్ సైన్స్ విభాగం సీఎస్ఈ బ్లాక్; మూడు అంతస్తుల్లో క్లాస్‌రూమ్‌లు, ఓఎస్, వెబ్ ప్రోగ్రామింగ్, ఎంపీఎంసీ వంటి కంప్యూటర్ ల్యాబ్‌లు ఉన్నాయి. దీని పైకప్పుపై సోలార్ ప్యానెల్స్ ఉన్నాయి.",
+            "en-IN": "This is the CSE Block, home to Computer Science and its specialisations: AI and Machine Learning, Data Science, IoT and Cyber Security. Its three floors hold classrooms and computer labs like the OS, Web Programming and MPMC labs, and its roof carries solar panels.",
+            "hi-IN": "यह सीएसई ब्लॉक है, जहाँ कंप्यूटर साइंस और उसकी शाखाएँ हैं: एआई और मशीन लर्निंग, डेटा साइंस, आईओटी और साइबर सिक्योरिटी। इसकी तीन मंज़िलों में कक्षाएँ और ओएस, वेब प्रोग्रामिंग, एमपीएमसी जैसी कंप्यूटर लैब हैं, और छत पर सोलर पैनल लगे हैं।",
+            "te-IN": "ఇది సీఎస్ఈ బ్లాక్; కంప్యూటర్ సైన్స్, దాని శాఖలు ఏఐ & మెషిన్ లెర్నింగ్, డేటా సైన్స్, ఐఓటీ, సైబర్ సెక్యూరిటీ ఇక్కడే ఉన్నాయి. మూడు అంతస్తుల్లో క్లాస్‌రూమ్‌లు, ఓఎస్, వెబ్ ప్రోగ్రామింగ్, ఎంపీఎంసీ వంటి కంప్యూటర్ ల్యాబ్‌లు ఉన్నాయి; పైకప్పుపై సోలార్ ప్యానెల్స్ ఉన్నాయి.",
         },
     },
     "ece": {
@@ -124,23 +120,36 @@ PLACES = {
         },
     },
     "boyshostel": {
-        "name": "Boys Hostel", "kind": "hostel", "node": "boyshostel", "look": (-190.5, -58),
-        "short": "accommodation for boys living on campus",
-        "about": "Accommodation for boys who live on campus.",
+        "name": "Boys Hostel", "kind": "hostel", "node": "boyshostel", "look": (-208, 77.5),
+        "short": "on-campus hostel for boys: ground floor of facilities + 5 floors of rooms, 630 beds",
+        "about": "The new on-campus Boys Hostel: a ground floor of common facilities and five floors of "
+                 "rooms, 126 students per floor, 630 beds (the structure is built to take 10 floors). Rooms come in "
+                 "four sizes, single, double, 3-sharing and 5-sharing, each with or without AC; every student has a "
+                 "bed with storage underneath, a study table and lamp, and an almirah door. Biometric doors at the "
+                 "entrance message parents whenever a student goes in or out; there is a 24/7 warden, CCTV in every "
+                 "common area, Wi-Fi and two lifts. The ground floor has the reception, a visitors' lounge with "
+                 "washrooms for parents, a sick room (AC, with an ambulance on call), a gym, a yoga room, a laundry "
+                 "with about 10 washing machines, a general store and a 300-seat dining hall with a weekly menu. "
+                 "Each floor has a common study room, hot and cold RO water and common washrooms with separate "
+                 "showers and toilets, including an accessible washroom; hot water comes from rooftop heat pumps.",
         "tour": {
-            "en-IN": "This is the Boys Hostel, where boys who live on campus stay.",
-            "hi-IN": "यह बॉयज़ हॉस्टल है, जहाँ कैंपस में रहने वाले लड़के रहते हैं।",
-            "te-IN": "ఇది బాయ్స్ హాస్టల్; క్యాంపస్‌లో ఉండే అబ్బాయిలు ఇక్కడ ఉంటారు.",
+            "en-IN": "This is the Boys Hostel. Its ground floor has the reception, a dining hall for 300, a gym, a sick room and a laundry, and its five floors of rooms hold 630 students, in single, double, three and five-sharing rooms, with or without AC. Biometric doors message parents whenever a student goes in or out.",
+            "hi-IN": "यह बॉयज़ हॉस्टल है। इसकी भूतल पर रिसेप्शन, 300 लोगों का डाइनिंग हॉल, जिम, सिक रूम और लॉन्ड्री है, और कमरों की पाँच मंज़िलों में 630 छात्र रहते हैं: सिंगल, डबल, तीन और पाँच शेयरिंग वाले कमरे, एसी या बिना एसी। बायोमेट्रिक दरवाज़े हर बार छात्र के आने-जाने पर माता-पिता को संदेश भेजते हैं।",
+            "te-IN": "ఇది బాయ్స్ హాస్టల్. గ్రౌండ్ ఫ్లోర్‌లో రిసెప్షన్, 300 మంది కూర్చునే డైనింగ్ హాల్, జిమ్, సిక్ రూమ్, లాండ్రీ ఉన్నాయి; ఐదు అంతస్తుల గదుల్లో 630 మంది విద్యార్థులు ఉంటారు: సింగిల్, డబుల్, త్రీ, ఫైవ్ షేరింగ్ గదులు, ఏసీ లేదా నాన్-ఏసీ. విద్యార్థి లోపలికి వచ్చినా బయటికి వెళ్ళినా బయోమెట్రిక్ డోర్ల ద్వారా తల్లిదండ్రులకు మెసేజ్ వెళ్తుంది.",
         },
     },
     "girlshostel": {
-        "name": "Girls Hostel", "kind": "hostel", "node": "girlshostel", "look": (-208, 77.5),
-        "short": "accommodation for girls living on campus",
-        "about": "Accommodation for girls who live on campus.",
+        "name": "Girls Hostel", "kind": "hostel", "node": "girlshostel", "look": (-194.25, -58),
+        "short": "on-campus hostel for girls: ground floor of facilities + 5 floors of rooms, 415 beds",
+        "about": "The new on-campus Girls Hostel: a ground floor of common facilities and five floors of "
+                 "rooms, 83 students per floor, 415 beds. It has the same facilities as the Boys Hostel (single, "
+                 "double, 3-sharing and 5-sharing rooms with or without AC, biometric doors that message parents, a "
+                 "24/7 warden, CCTV in common areas, a dining hall, gym, sick room, laundry and general store), with "
+                 "an extra compound wall for added security.",
         "tour": {
-            "en-IN": "This is the Girls Hostel, where girls who live on campus stay.",
-            "hi-IN": "यह गर्ल्स हॉस्टल है, जहाँ कैंपस में रहने वाली लड़कियाँ रहती हैं।",
-            "te-IN": "ఇది గర్ల్స్ హాస్టల్; క్యాంపస్‌లో ఉండే అమ్మాయిలు ఇక్కడ ఉంటారు.",
+            "en-IN": "This is the Girls Hostel, with 415 beds on five floors of rooms above a ground floor of facilities. It has everything the Boys Hostel has, from biometric doors that message parents to a dining hall and gym, plus an extra compound wall for security.",
+            "hi-IN": "यह गर्ल्स हॉस्टल है, जिसमें भूतल की सुविधाओं के ऊपर कमरों की पाँच मंज़िलों में 415 बेड हैं। इसमें बॉयज़ हॉस्टल जैसी सारी सुविधाएँ हैं, माता-पिता को संदेश भेजने वाले बायोमेट्रिक दरवाज़ों से लेकर डाइनिंग हॉल और जिम तक, और सुरक्षा के लिए एक अतिरिक्त चारदीवारी भी।",
+            "te-IN": "ఇది గర్ల్స్ హాస్టల్; గ్రౌండ్ ఫ్లోర్ సౌకర్యాల పైన ఐదు అంతస్తుల గదుల్లో 415 బెడ్లు ఉన్నాయి. తల్లిదండ్రులకు మెసేజ్ పంపే బయోమెట్రిక్ డోర్ల నుంచి డైనింగ్ హాల్, జిమ్ వరకు బాయ్స్ హాస్టల్‌లో ఉన్న అన్ని సౌకర్యాలూ ఉన్నాయి; భద్రత కోసం అదనపు కాంపౌండ్ వాల్ కూడా ఉంది.",
         },
     },
     "sh": {
@@ -156,15 +165,16 @@ PLACES = {
         },
     },
     "exam": {
-        "name": "Examination Department (Exam Cell)", "kind": "admin", "node": "exam", "look": (-105, 110),
-        "short": "the Exam Cell: Controller of Examinations; issues PC, marks memo (CMM), transcripts",
-        "about": "The Examination Department (Exam Cell), 4 floors: the exam control room and the Controller of "
-                 "Examinations, plus classrooms used for exams. Issues the Provisional Certificate, Consolidated Marks "
-                 "Memo (CMM) and official transcripts; exam-cell no-dues. The S&H Annex is next to it.",
+        "name": "Examination Branch (Exam Cell)", "kind": "admin", "node": "exam", "look": (-105, 110),
+        "short": "the Exam Cell: Controller of Examinations; exam halls for about 1,200 students; issues PC, marks memo (CMM), transcripts",
+        "about": "The Examination Branch (Exam Cell), a four-storey building with CCTV-enabled exam halls for about "
+                 "1,200 students: the exam control room and the Controller of Examinations. Issues the Provisional "
+                 "Certificate, Consolidated Marks Memo (CMM) and official transcripts; exam-cell no-dues. The S&H Annex "
+                 "is next to it.",
         "tour": {
-            "en-IN": "This is the Examination Department, the Exam Cell. The Controller of Examinations works here, and students collect their Provisional Certificate, marks memo and transcripts here.",
-            "hi-IN": "यह परीक्षा विभाग यानी एग्ज़ाम सेल है। यहाँ परीक्षा नियंत्रक बैठते हैं, और छात्र अपना प्रोविज़नल सर्टिफिकेट, मार्क्स मेमो और ट्रांसक्रिप्ट यहीं से लेते हैं।",
-            "te-IN": "ఇది ఎగ్జామినేషన్ డిపార్ట్‌మెంట్, అంటే ఎగ్జామ్ సెల్. పరీక్షల నియంత్రణాధికారి ఇక్కడే ఉంటారు; విద్యార్థులు ప్రొవిజనల్ సర్టిఫికేట్, మార్క్స్ మెమో, ట్రాన్స్‌క్రిప్ట్స్ ఇక్కడే తీసుకుంటారు.",
+            "en-IN": "This is the Examination Branch, the Exam Cell. Its four floors hold exam halls for about 1,200 students, and the Controller of Examinations works here. Students collect their Provisional Certificate, marks memo and transcripts here.",
+            "hi-IN": "यह एग्ज़ामिनेशन ब्रांच यानी एग्ज़ाम सेल है। इसकी चार मंज़िलों में लगभग 1,200 छात्रों के लिए परीक्षा हॉल हैं, और यहाँ परीक्षा नियंत्रक बैठते हैं। छात्र अपना प्रोविज़नल सर्टिफिकेट, मार्क्स मेमो और ट्रांसक्रिप्ट यहीं से लेते हैं।",
+            "te-IN": "ఇది ఎగ్జామినేషన్ బ్రాంచ్, అంటే ఎగ్జామ్ సెల్. దీని నాలుగు అంతస్తుల్లో సుమారు 1,200 మంది విద్యార్థులకు పరీక్ష హాళ్లు ఉన్నాయి; పరీక్షల నియంత్రణాధికారి ఇక్కడే ఉంటారు. విద్యార్థులు ప్రొవిజనల్ సర్టిఫికేట్, మార్క్స్ మెమో, ట్రాన్స్‌క్రిప్ట్స్ ఇక్కడే తీసుకుంటారు.",
         },
     },
     "shannex": {
@@ -263,8 +273,8 @@ PLACES = {
 # The full campus tour, in walking order along the paths (gate, academic blocks, library and auditorium,
 # hostels, the southern blocks, canteen and sports, then out by the back gate)
 FULL_TOUR = [
-    "frontgate", "rockgarden", "civilit", "mecheee", "cse", "ece", "placement", "lib", "aud", "boyshostel",
-    "girlshostel", "sh", "exam", "cad", "workshop", "cant", "rnd", "basketball", "ground", "buspark", "backgate",
+    "frontgate", "rockgarden", "civilit", "mecheee", "cse", "ece", "placement", "lib", "aud", "girlshostel",
+    "boyshostel", "sh", "exam", "cad", "workshop", "cant", "rnd", "basketball", "ground", "buspark", "backgate",
 ]
 
 assert all("tour" in PLACES[p] for p in FULL_TOUR)

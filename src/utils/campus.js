@@ -3,7 +3,7 @@
 /** Building ids (as in the 3D twin and the database) → display names. */
 export const BUILDING_NAMES = {
   civilit: 'Civil & IT Block', cse: 'CSE Block', ece: 'ECE Block', mecheee: 'Mech & EEE Block', sh: 'S&H Block',
-  exam: 'Examination Department', lib: 'Library', placement: 'Placement Cell', rnd: 'R&D Block', cad: 'CAD Lab',
+  exam: 'Examination Branch', lib: 'Library', placement: 'Placement Cell', rnd: 'R&D Block', cad: 'CAD Lab',
 };
 
 /** Weekday abbreviations, Monday first (timetable day_of_week 0 = Monday). */
