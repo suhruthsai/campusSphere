@@ -25,6 +25,23 @@ function CampusClock() {
   );
 }
 
+/** A quiet "Live" marker; guests (who have no campus clock) also see the campus time. */
+function LiveTag({ withTime }) {
+  const [t, setT] = useState(istParts);
+  useEffect(() => {
+    if (!withTime) return undefined;
+    const id = setInterval(() => setT(istParts()), 20000);
+    return () => clearInterval(id);
+  }, [withTime]);
+  return (
+    <span className="mr-1 hidden items-center gap-2 text-xs sm:inline-flex" style={{ color: 'var(--text-2)' }} title="The campus model shows live data">
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      <span className="font-semibold" style={{ color: 'var(--text)' }}>Live</span>
+      {withTime && <span className="tabular-nums">· {t.time} IST</span>}
+    </span>
+  );
+}
+
 /** Search over the pages in the menu (nothing else is searched: it jumps to a page). */
 function PageSearch({ items }) {
   const navigate = useNavigate();
@@ -95,10 +112,7 @@ export default function TopBar({ user, navItems, onMenu, onSignIn }) {
 
         <div className="ml-auto flex items-center gap-2.5">
           {user && <CampusClock />}
-          <span className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold sm:inline-flex"
-            style={{ borderColor: 'rgba(16,185,129,0.35)', background: 'rgba(16,185,129,0.10)', color: '#10b981' }}>
-            <span className="h-1.5 w-1.5 animate-blink rounded-full bg-emerald-500" style={{ boxShadow: '0 0 6px #10b981' }} /> Live
-          </span>
+          <LiveTag withTime={!user} />
           <ThemeToggle />
           {user && (
             <NavLink to="/notices" aria-label="Notices" title="Notices"
@@ -108,7 +122,7 @@ export default function TopBar({ user, navItems, onMenu, onSignIn }) {
             </NavLink>
           )}
           {!user && (
-            <button type="button" onClick={onSignIn} className="ds-btn !rounded-xl !px-4 !py-2.5 !text-[13px]">
+            <button type="button" onClick={onSignIn} className="ds-btn shrink-0 whitespace-nowrap !rounded-xl !px-4 !py-2.5 !text-[13px]">
               <LogIn size={15} /> Sign in
             </button>
           )}

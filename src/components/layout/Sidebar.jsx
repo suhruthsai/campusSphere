@@ -14,7 +14,7 @@ function SideLink({ item, collapsed, nested = false, onNavigate }) {
     <NavLink to={item.to} end onClick={onNavigate} title={item.label} aria-label={item.label}
       className={`group flex items-center gap-3 rounded-xl text-[13.5px] font-medium transition ${collapsed ? 'justify-center px-0 py-2.5' : nested ? 'px-3 py-2' : 'px-3 py-2.5'}`}
       style={({ isActive }) => (isActive
-        ? { background: 'var(--brand-grad)', color: '#fff', boxShadow: '0 8px 24px rgba(99,102,241,0.32)' }
+        ? { background: 'var(--brand-solid)', color: '#fff' }
         : { color: 'var(--text-2)' })}>
       {({ isActive }) => (
         <>
@@ -91,10 +91,9 @@ export default function Sidebar({ navItems, user, collapsed, onToggleCollapse, o
       {/* Mitra */}
       {!slim && (
         <div className="px-3 pb-3">
-          <div className="relative overflow-hidden rounded-2xl border p-4" style={{ borderColor: 'var(--border-strong)', background: 'linear-gradient(150deg, color-mix(in srgb, var(--brand-1) 14%, transparent), color-mix(in srgb, var(--brand-2) 16%, transparent))' }}>
-            <span className="absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-60 blur-2xl" style={{ background: 'var(--brand-grad)' }} />
+          <div className="relative overflow-hidden rounded-2xl border p-4" style={{ borderColor: 'var(--border-strong)', background: 'color-mix(in srgb, var(--brand-solid) 10%, transparent)' }}>
             <div className="relative flex items-center gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white" style={{ background: 'var(--brand-grad)', boxShadow: '0 6px 20px rgba(99,102,241,0.45)' }}>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white" style={{ background: 'var(--brand-solid)' }}>
                 <Bot size={22} />
               </span>
               <div className="min-w-0">

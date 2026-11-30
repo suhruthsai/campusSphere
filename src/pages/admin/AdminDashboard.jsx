@@ -179,7 +179,7 @@ export default function AdminDashboard() {
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
-                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${rooms ? (live / rooms) * 100 : 0}%`, background: `linear-gradient(90deg, ${b.color}, color-mix(in srgb, ${b.color} 55%, #8b5cf6))` }} />
+                  <div className="h-full rounded-full transition-all duration-700" style={{ width: `${rooms ? (live / rooms) * 100 : 0}%`, background: b.color }} />
                 </div>
                 <p className="mt-1 text-[11px]" style={{ color: 'var(--text-3)' }}>
                   {inSession === null ? 'Loading' : rooms ? `${live} class${live === 1 ? '' : 'es'} running` : 'No timetable yet'}
@@ -219,7 +219,7 @@ export default function AdminDashboard() {
           <ul className="divide-y" style={{ '--tw-divide-opacity': 1 }}>
             {activity?.map((r) => (
               <li key={r.id} className="flex items-center gap-3 py-2.5" style={{ borderColor: 'var(--border)' }}>
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white" style={{ background: 'var(--brand-grad)' }}>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white" style={{ background: 'var(--brand-solid)' }}>
                   {(r.student?.name || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">

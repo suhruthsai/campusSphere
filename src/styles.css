@@ -27,8 +27,9 @@
   --brand-1: #22d3ee;
   --brand-2: #8b5cf6;
   --brand-3: #3b82f6;
-  --brand-grad: linear-gradient(100deg, #38bdf8 0%, #6366f1 55%, #8b5cf6 100%);
   --brand-text: #7dd3fc;
+  --brand-solid: #3563e9;
+  --brand-solid-hover: #2b55d4;
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.38);
   --sidebar-bg: rgba(7, 12, 32, 0.88);
   --topbar-bg: rgba(5, 10, 28, 0.74);
@@ -61,8 +62,9 @@
   --brand-1: #0ea5e9;
   --brand-2: #7c3aed;
   --brand-3: #2563eb;
-  --brand-grad: linear-gradient(100deg, #0ea5e9 0%, #4f46e5 55%, #7c3aed 100%);
   --brand-text: #0369a1;
+  --brand-solid: #1f4fd1;
+  --brand-solid-hover: #1a43b3;
   --shadow: 0 10px 32px rgba(30, 41, 100, 0.10);
   --sidebar-bg: rgba(255, 255, 255, 0.92);
   --topbar-bg: rgba(242, 245, 252, 0.80);
@@ -177,12 +179,12 @@ button {
   font-size: 0.85rem;
   font-weight: 700;
   color: #fff;
-  background: var(--brand-grad);
-  box-shadow: 0 8px 26px rgba(99, 102, 241, 0.35);
+  background: var(--brand-solid);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
   border: 0;
-  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  transition: transform 0.15s ease, background 0.15s ease;
 }
-.ds-btn:hover { filter: brightness(1.08); box-shadow: 0 10px 32px rgba(99, 102, 241, 0.5); }
+.ds-btn:hover { background: var(--brand-solid-hover); }
 .ds-btn:active { transform: scale(0.98); }
 .ds-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -228,13 +230,8 @@ button {
 .ds-muted { color: var(--text-2); }
 .ds-dim { color: var(--text-3); }
 
-.brand-text {
-  background: var(--brand-grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-}
+/* Accent words in headlines: one solid brand colour (no gradient text) */
+.brand-text { color: var(--brand-text); }
 
 /* ─── Neon border ────────────────────────────────── */
 .neon-border {
@@ -359,13 +356,7 @@ button {
 /* ─── Utility ────────────────────────────────────── */
 .text-balance { text-wrap: balance; }
 
-.gradient-text {
-  background: var(--brand-grad);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
+.gradient-text { color: var(--brand-text); }
 
 .section-title {
   font-size: 1.1rem;
@@ -410,11 +401,11 @@ button {
   font-size: 0.85rem;
   font-weight: 700;
   color: #fff;
-  background: var(--brand-grad);
-  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.30);
-  transition: filter 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+  background: var(--brand-solid);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: background 0.15s ease, transform 0.15s ease;
 }
-.f-btn:hover { filter: brightness(1.08); box-shadow: 0 8px 26px rgba(99, 102, 241, 0.45); }
+.f-btn:hover { background: var(--brand-solid-hover); }
 .f-btn:active { transform: scale(0.98); }
 .f-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -463,16 +454,16 @@ main :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):no
 /* Tables: a soft row highlight */
 main table tbody tr { transition: background 0.15s ease; }
 main table tbody tr:hover { background: var(--surface-2); }
-/* The old cyan buttons become the brand gradient */
+/* The old cyan buttons become the solid brand colour */
 main :is(button, a).bg-cyan-400:not([class*='bg-cyan-400/']),
 main :is(button, a).bg-cyan-300:not([class*='bg-cyan-300/']),
 main :is(button, a).bg-\[\#00E5FF\] {
-  background: var(--brand-grad);
+  background: var(--brand-solid);
   color: #fff;
-  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.28);
+  box-shadow: none;
 }
 main :is(button, a).bg-cyan-400:not([class*='bg-cyan-400/']):hover,
-main :is(button, a).bg-cyan-300:not([class*='bg-cyan-300/']):hover { filter: brightness(1.08); }
+main :is(button, a).bg-cyan-300:not([class*='bg-cyan-300/']):hover { background: var(--brand-solid-hover); }
 
 /* ═══ Light skin for older pages ═══════════════════
    Older pages hard-code dark-theme Tailwind colours (text-white, bg-white/5 ...). In light mode, inside the page

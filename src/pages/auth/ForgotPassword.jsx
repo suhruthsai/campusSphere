@@ -72,7 +72,7 @@ export default function ForgotPassword() {
   );
 
   const badge = (Icon) => (
-    <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full text-white" style={{ background: 'var(--brand-grad)', boxShadow: '0 10px 30px rgba(99,102,241,0.45)' }}>
+    <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-full text-white" style={{ background: 'var(--brand-solid)' }}>
       <Icon size={30} />
     </div>
   );

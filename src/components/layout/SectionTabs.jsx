@@ -25,7 +25,7 @@ export default function SectionTabs({ title, tabs }) {
         {shown.map((t) => (
           <NavLink key={t.to} to={t.to} end
             style={({ isActive }) => (isActive
-              ? { background: 'var(--brand-grad)', color: '#fff', boxShadow: '0 6px 18px rgba(99,102,241,0.32)' }
+              ? { background: 'var(--brand-solid)', color: '#fff' }
               : { color: 'var(--text-2)' })}
             className="rounded-xl px-3.5 py-1.5 text-sm font-semibold transition">
             {t.label}

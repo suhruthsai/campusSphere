@@ -99,7 +99,7 @@ export default function CollegeDocs() {
                 {[{ key: 'all', label: 'All', count: data.total }, ...data.categories].map((c) => (
                   <button key={c.key} type="button" role="tab" aria-selected={cat === c.key} onClick={() => setCat(c.key)}
                     className="rounded-full border px-3.5 py-1.5 text-sm font-semibold transition"
-                    style={cat === c.key ? { background: 'var(--brand-grad)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
+                    style={cat === c.key ? { background: 'var(--brand-solid)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
                     {c.label} <span className="opacity-70">{c.count}</span>
                   </button>
                 ))}
@@ -109,7 +109,7 @@ export default function CollegeDocs() {
                 <ul className="space-y-2.5">
                   {items.slice(0, shown).map((d) => (
                     <li key={d.id} className="ds-card flex flex-wrap items-center gap-3 px-4 py-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: d.kind === 'file' ? 'linear-gradient(135deg,#8b5cf6,#6366f1)' : 'linear-gradient(135deg,#38bdf8,#3b82f6)' }}>
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white" style={{ background: d.kind === 'file' ? '#6366f1' : 'var(--brand-solid)' }}>
                         {d.kind === 'file' ? <FileText size={18} /> : <ExternalLink size={17} />}
                       </span>
                       <div className="min-w-0 flex-1">

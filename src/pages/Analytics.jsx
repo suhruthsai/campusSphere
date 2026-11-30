@@ -16,7 +16,7 @@ function Bar({ label, sub, value, max, suffix = '' }) {
         <span className="ml-2 shrink-0 font-semibold text-white">{value}{suffix}</span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/8">
-        <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
+        <div className="h-full rounded-full bg-[var(--brand-solid)]" style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
       </div>
     </div>
   );

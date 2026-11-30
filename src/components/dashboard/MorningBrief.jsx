@@ -36,12 +36,11 @@ export default function MorningBrief({ className = '' }) {
   if (error) return null;   // the dashboard below still shows classes and requests
   return (
     <section className={`ds-card relative overflow-hidden p-5 sm:p-6 ${className}`}
-             style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--brand-1) 12%, var(--surface-solid)) 0%, color-mix(in srgb, var(--brand-2) 13%, var(--surface-solid)) 100%)', borderColor: 'var(--border-strong)' }}
+             style={{ background: 'color-mix(in srgb, var(--brand-solid) 8%, var(--surface-solid))', borderColor: 'var(--border-strong)' }}
              aria-label="Morning brief from Mitra">
-      <span className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full opacity-30 blur-3xl" style={{ background: 'var(--brand-grad)' }} />
       <div className="relative flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3.5">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl font-display text-lg font-extrabold text-white" style={{ background: 'var(--brand-grad)', boxShadow: '0 8px 24px rgba(99,102,241,0.45)' }}>M</span>
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl font-display text-lg font-extrabold text-white" style={{ background: 'var(--brand-solid)' }}>M</span>
           <div>
             <p className="ds-eyebrow">Mitra&rsquo;s brief{brief ? ` · ${brief.date}` : ''}</p>
             <h2 className="font-display text-lg font-bold sm:text-xl" style={{ color: 'var(--text)' }}>{brief ? brief.greeting : 'Getting your day ready…'}</h2>

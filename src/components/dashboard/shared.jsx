@@ -41,7 +41,7 @@ export function ExploreCard({ className = '' }) {
           <p className="font-display text-xl font-extrabold" style={{ color: 'var(--text)' }}>Explore in 3D</p>
           <p className="mt-1 text-xs" style={{ color: 'var(--text-2)' }}>Walk the interactive campus model and its facilities.</p>
         </div>
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition group-hover:translate-x-1" style={{ background: 'var(--brand-grad)', boxShadow: '0 8px 24px rgba(99,102,241,0.45)' }}>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition group-hover:translate-x-1" style={{ background: 'var(--brand-solid)' }}>
           <ArrowRight size={19} />
         </span>
       </div>

@@ -37,7 +37,7 @@ export default function Locker() {
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setParams(t.key === 'mine' ? {} : { tab: t.key })}
             className="rounded-xl px-4 py-2 text-sm font-semibold transition"
-            style={tab === t.key ? { background: 'var(--brand-grad)', color: '#fff', boxShadow: '0 6px 18px rgba(99,102,241,0.32)' } : { color: 'var(--text-2)' }}>
+            style={tab === t.key ? { background: 'var(--brand-solid)', color: '#fff' } : { color: 'var(--text-2)' }}>
             {t.label}
           </button>
         ))}
@@ -97,7 +97,7 @@ function MyDocuments() {
         {FILTERS.map((f) => (
           <button key={f.key} type="button" role="tab" aria-selected={filter === f.key} onClick={() => setFilter(f.key)}
             className="rounded-full border px-4 py-1.5 text-sm font-semibold transition"
-            style={filter === f.key ? { background: 'var(--brand-grad)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
+            style={filter === f.key ? { background: 'var(--brand-solid)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
             {f.label}
           </button>
         ))}
@@ -106,7 +106,7 @@ function MyDocuments() {
       {!data ? <PanelNote>Opening your locker…</PanelNote>
         : items.length === 0 ? (
           <div className="ds-card px-6 py-12 text-center">
-            <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl text-white" style={{ background: 'var(--brand-grad)' }}><Lock size={24} /></span>
+            <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl text-white" style={{ background: 'var(--brand-solid)' }}><Lock size={24} /></span>
             <p className="font-display text-lg font-bold" style={{ color: 'var(--text)' }}>{filter === 'all' ? 'Your locker is empty' : 'Nothing here yet'}</p>
             <p className="mx-auto mt-1 max-w-md text-sm" style={{ color: 'var(--text-2)' }}>
               {filter === 'all' || filter === 'self'
@@ -191,7 +191,7 @@ function StoragePanel({ quota, count }) {
         <p className="text-sm" style={{ color: 'var(--text-2)' }}>{count ?? '…'} document{count === 1 ? '' : 's'}</p>
       </div>
       <div className="mt-3 h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Space used">
-        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.max(pct, used ? 2 : 0)}%`, background: pct > 85 ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : 'var(--brand-grad)' }} />
+        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.max(pct, used ? 2 : 0)}%`, background: pct > 85 ? '#ef4444' : 'var(--brand-solid)' }} />
       </div>
       <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--text-3)' }}>
         Only the files you add yourself use this space. Certificates and documents from the college are always free to keep.
@@ -273,7 +273,7 @@ function DocCard({ item, onView, onDownload, onShare, onDelete }) {
   return (
     <li className="ds-card ds-card-hover flex flex-col p-4">
       <div className="flex items-start gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white" style={{ background: item.source === 'self' ? 'linear-gradient(135deg,#38bdf8,#3b82f6)' : 'linear-gradient(135deg,#8b5cf6,#6366f1)' }}>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white" style={{ background: item.source === 'self' ? 'var(--brand-solid)' : '#6366f1' }}>
           <Icon size={20} />
         </span>
         <div className="min-w-0 flex-1">
@@ -365,7 +365,7 @@ function ShareDialog({ item, onClose }) {
               {EXPIRIES.map((x) => (
                 <button key={x.hours} type="button" aria-pressed={hours === x.hours} onClick={() => setHours(x.hours)}
                   className="rounded-full border px-3.5 py-1.5 text-sm font-semibold transition"
-                  style={hours === x.hours ? { background: 'var(--brand-grad)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
+                  style={hours === x.hours ? { background: 'var(--brand-solid)', color: '#fff', borderColor: 'transparent' } : { background: 'var(--surface-2)', color: 'var(--text-2)', borderColor: 'var(--border)' }}>
                   {x.label}
                 </button>
               ))}

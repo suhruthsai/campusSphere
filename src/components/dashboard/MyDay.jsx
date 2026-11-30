@@ -68,7 +68,7 @@ export default function MyDay({ data, showSection = false }) {
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                      style={now ? { background: 'var(--brand-grad)', color: '#fff' } : { background: 'var(--surface-2)', color: done ? 'var(--text-3)' : 'var(--text-2)' }}>
+                      style={now ? { background: 'var(--brand-solid)', color: '#fff' } : { background: 'var(--surface-2)', color: done ? 'var(--text-3)' : 'var(--text-2)' }}>
                       {now ? 'In progress' : done ? 'Done' : `in ${fmtIn(e.startsIn)}`}
                     </span>
                   </div>

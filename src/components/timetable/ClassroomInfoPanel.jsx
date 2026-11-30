@@ -119,7 +119,7 @@ export default function ClassroomInfoPanel({ classroomId, simulatedDateTime: ext
               <button 
                 type="button"
                 style={{
-                  background: 'var(--brand-grad)',
+                  background: 'var(--brand-solid)',
                   border: '1px solid transparent',
                   color: '#FFFFFF',
                   borderRadius: 8,

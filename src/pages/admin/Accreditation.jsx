@@ -40,7 +40,7 @@ function MiniBars({ data }) {
         <div key={d.label} className="flex items-center gap-2 text-[11px]">
           <span className="w-28 shrink-0 truncate text-slate-400" title={d.label}>{d.label}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/8">
-            <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400" style={{ width: `${(d.value / max) * 100}%` }} />
+            <div className="h-full rounded-full bg-[var(--brand-solid)]" style={{ width: `${(d.value / max) * 100}%` }} />
           </div>
           <span className="w-8 shrink-0 text-right font-semibold text-slate-200">{d.value}</span>
         </div>

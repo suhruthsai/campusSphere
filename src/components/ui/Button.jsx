@@ -22,7 +22,7 @@ const variants = {
 };
 
 const variantStyle = {
-  primary: { background: 'var(--brand-grad)', boxShadow: '0 6px 20px rgba(99,102,241,0.32)' },
+  primary: { background: 'var(--brand-solid)' },
   secondary: { background: 'color-mix(in srgb, var(--brand-2) 18%, transparent)', borderColor: 'color-mix(in srgb, var(--brand-2) 45%, transparent)' },
   ghost: { background: 'var(--surface-2)', borderColor: 'var(--border-strong)' },
   danger: { background: 'rgba(244,63,94,0.10)', borderColor: 'rgba(244,63,94,0.35)' },
