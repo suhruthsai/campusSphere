@@ -546,7 +546,6 @@ export default function SuhruthDigitalTwin() {
 
   // State
   const [selectedBuilding, setSelectedBuilding] = useState(null);
-  const [floorMode, setFloorMode]               = useState('all');
   const [isVisualizerOpen, setIsVisualizerOpen] = useState(false);
   const [visualizerFloor, setVisualizerFloor]   = useState(0);
   const [selectedRoom, setSelectedRoom]         = useState(null);
@@ -4607,12 +4606,7 @@ export default function SuhruthDigitalTwin() {
             // Restore normal
             m.material.emissive.setHex(0x000000);
             m.material.emissiveIntensity = 0;
-            // Floor mode respects opacity
-            const mode = useCampusStore.getState().floorMode || 'all';
-            const f = m.userData.floor;
-            if (mode === 'all') m.material.opacity = 1;
-            else if (mode === '1') m.material.opacity = (f === 1) ? 1 : 0.12;
-            else if (mode === '2') m.material.opacity = (f === 2) ? 1 : 0.12;
+            m.material.opacity = 1;
           }
         });
       };
@@ -4958,18 +4952,6 @@ export default function SuhruthDigitalTwin() {
   }, [fetchWeather]);
 
   // ── Handle Floor Mode Toggle ───────────────────────────────────────────────
-  const handleFloorChange = (mode) => {
-    setFloorMode(mode);
-    floor1Ref.current.forEach((m) => {
-      m.material.opacity = mode === '2' ? 0.12 : 1;
-      m.castShadow = mode !== '2';
-    });
-    floor2Ref.current.forEach((m) => {
-      m.material.opacity = mode === '1' ? 0.12 : 1;
-      m.castShadow = mode !== '1';
-    });
-  };
-
   return (
     <div
       ref={navBoxRef}
@@ -5040,26 +5022,8 @@ export default function SuhruthDigitalTwin() {
       {/* ── Map controls: move, rotate, tilt, zoom, reset ───────────────────── */}
       <NavPad navRef={navRef} zoomListenerRef={zoomListenerRef} crowded={Boolean(selectedBuilding)} />
 
-      {/* ── Floor & Night Mode Toggle Bar ───────────────────────────────────── */}
+      {/* ── Night Mode, rain and shuttle toggles ────────────────────────────── */}
       <div className="pointer-events-auto absolute bottom-[5.25rem] left-2 right-2 z-20 flex gap-1.5 overflow-x-auto rounded-xl border border-white/10 bg-[#141a22]/90 p-1.5 backdrop-blur-md [scrollbar-width:none] sm:bottom-4 sm:left-1/2 sm:right-auto sm:max-w-[calc(100%-2rem)] sm:-translate-x-1/2 [&>*]:shrink-0 [&>button]:whitespace-nowrap">
-        {[
-          { key: 'all', label: 'All Floors' },
-          { key: '1',   label: 'Ground Floor' },
-          { key: '2',   label: 'First Floor' },
-        ].map((f) => (
-          <button
-            key={f.key}
-            onClick={() => handleFloorChange(f.key)}
-            className={`rounded-lg px-3 py-1 font-mono text-xs font-medium transition ${
-              floorMode === f.key ? 'bg-[#3B6FA0] text-white' : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-
-        <div className="w-px bg-white/15 my-0.5 mx-1" />
-
         <button
           onClick={() => setIsNightMode(!isNightMode)}
           className={`rounded-lg px-3 py-1 font-mono text-xs font-semibold transition flex items-center gap-1.5 ${
