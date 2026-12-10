@@ -97,11 +97,12 @@ def index_document(db: Session, title: str, data: bytes) -> int:
 
 
 def index_college_documents(db: Session) -> dict:
-    """Index syllabus PDFs not seen before (state kept in obe_automation 'syllabus_indexed')."""
+    """Index syllabus PDFs not seen before (state kept in obe_automation 'syllabus_indexed_v2')."""
     from backend.app.college_docs.scraper import college_key
     from backend.app.core import storage
     from backend.app.models.college_docs import CollegeDocumentModel
-    st = db.get(ObeAutomationModel, "syllabus_indexed") or ObeAutomationModel(key="syllabus_indexed", value=[])
+    # v2: documents read as empty while the PDF library was missing on the server were wrongly recorded as done
+    st = db.get(ObeAutomationModel, "syllabus_indexed_v2") or ObeAutomationModel(key="syllabus_indexed_v2", value=[])
     done = set(st.value or [])
     docs = db.query(CollegeDocumentModel).filter(CollegeDocumentModel.category == "syllabus", CollegeDocumentModel.stored_name.isnot(None)).all()
     new_docs = courses = 0
@@ -112,6 +113,8 @@ def index_college_documents(db: Session) -> dict:
             data = storage.read_bytes(college_key(d.stored_name))
         except Exception:  # noqa: BLE001
             continue
+        if not pdf_text(data).strip():
+            continue                      # scanned, broken or unreadable here: try again on a later run, don't mark it done
         courses += index_document(db, d.title, data)
         done.add(d.sha256)
         new_docs += 1
