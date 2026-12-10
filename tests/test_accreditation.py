@@ -103,7 +103,7 @@ try:
 
     # Reports: NAAC for the whole pilot or one programme; NBA one programme at a time
     statuses = {"live", "test_mode", "simulated", "missing"}
-    for fw, sc, n_criteria in (("naac", "both", 7), ("naac", "civil", 7), ("naac", "it", 7), ("nba", "civil", 10), ("nba", "it", 10)):
+    for fw, sc, n_criteria in (("naac", "both", 7), ("naac", "civil", 7), ("naac", "it", 7), ("nba", "civil", 9), ("nba", "it", 9)):
         name = f"{fw}/{sc}"
         s, r = call("GET", f"/accreditation/report?framework={fw}&scope={sc}", admin)
         check(f"{name} report", s == 200 and r["framework"]["id"] == fw and r["scope"]["id"] == sc, s)

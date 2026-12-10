@@ -82,7 +82,7 @@ try:
     check("marks add up to 1000", sum(c["marks"] for c in g["criteria"]) == 1000)
     check("NBA needs a programme -> 422", call("GET", "/accreditation/workspace?framework=nba", admin)[0] == 422)
     s, n = call("GET", "/accreditation/workspace?framework=nba&programme=IT", admin)
-    check("NBA IT grid: 10 criteria, 1000 marks", s == 200 and len(n["criteria"]) == 10 and sum(c["marks"] for c in n["criteria"]) == 1000, s)
+    check("NBA IT grid: 9 criteria (SAR 2025), 1000 marks", s == 200 and len(n["criteria"]) == 9 and sum(c["marks"] for c in n["criteria"]) == 1000, s)
     check("teacher off the team can't open it -> 403", call("GET", "/accreditation/workspace", teacher)[0] == 403)
 
     s, d = call("GET", "/accreditation/workspace/metric?framework=naac&code=2.6.3", admin)

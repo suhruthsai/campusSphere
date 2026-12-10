@@ -449,6 +449,52 @@ export const obeApi = {
   actions:    (prog = 'IT')          => request(`/obe/actions?programme=${prog}`),
   addAction:  (data)                 => request('/obe/actions', { method: 'POST', body: JSON.stringify(data) }),
   updateAction: (id, data)           => request(`/obe/actions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // NBA SAR 2025
+  framework:  (prog = 'IT')          => request(`/obe/framework?programme=${prog}`),
+  adopt2025:  (prog)                 => request(`/obe/outcomes/adopt-2025?programme=${prog}`, { method: 'POST' }),
+  quality:    (prog = 'IT', year)    => request(`/obe/quality?programme=${prog}${year ? `&year=${year}` : ''}`),
+  patchCourse: (id, data)            => request(`/obe/courses/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  poSurveys:  (prog = 'IT', year)    => request(`/obe/po-surveys?programme=${prog}${year ? `&year=${year}` : ''}`),
+  savePoSurveys: (data)              => request('/obe/po-surveys', { method: 'PUT', body: JSON.stringify(data) }),
+  sarTables:  (prog, year)           => requestBlob(`/obe/sar-tables.xlsx?programme=${prog}&year=${year}`).then((b) => saveBlob(b, `NBA-SAR-tables-${prog}-${year}.xlsx`)),
+  coursePdf:  (id, name)             => requestBlob(`/obe/courses/${id}/file.pdf`).then((b) => saveBlob(b, name)),
+  // Zero-entry automation
+  drafts:     ({ programme, mine, status = 'pending' } = {}) => request(`/obe/drafts?status=${status}${programme ? `&programme=${programme}` : ''}${mine ? '&mine=true' : ''}`),
+  approveDraft: (id, edits)          => request(`/obe/drafts/${id}/approve`, { method: 'POST', body: JSON.stringify(edits || {}) }),
+  rejectDraft: (id)                  => request(`/obe/drafts/${id}/reject`, { method: 'POST' }),
+  redraft:    (courseId)             => request(`/obe/courses/${courseId}/draft`, { method: 'POST' }),
+  papers:     (courseId)             => request(`/obe/courses/${courseId}/papers`),
+  uploadPaper: (courseId, { name, kind, file }) => upload(`/obe/courses/${courseId}/papers`, { name, kind, file }),
+  savePaper:  (id, questions, approve = true) => request(`/obe/papers/${id}`, { method: 'PUT', body: JSON.stringify({ questions, approve }) }),
+  removePaper: (id)                  => request(`/obe/papers/${id}`, { method: 'DELETE' }),
+  examTemplate: (name, programme, year) => requestBlob(`/obe/exam-cell/template?name=${encodeURIComponent(name)}${programme ? `&programme=${programme}` : ''}${year ? `&year=${year}` : ''}`)
+    .then((b) => saveBlob(b, `marks-${name}.xlsx`)),
+  examMarks:  ({ name, kind, year, held_on, file }) => upload('/obe/exam-cell/marks', { name, kind, year, held_on, file }),
+  uploadSyllabus: (file)             => upload('/obe/syllabus', { file }),
+  syllabus:   ()                     => request('/obe/syllabus'),
+  automation: ()                     => request('/obe/automation'),
+  automationSettings: (data)         => request('/obe/automation/settings', { method: 'PUT', body: JSON.stringify(data) }),
+  automationRun: ()                  => request('/obe/automation/run', { method: 'POST' }),
+};
+
+async function upload(path, fields) {
+  const fd = new FormData();
+  Object.entries(fields).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') fd.append(k, v); });
+  const res = await apiFetch(`${BASE_URL}${path}`, { method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join('; ') : body.detail) || `HTTP ${res.status}`);
+  return body;
+}
+
+export const naacApi = {
+  access:    ()            => request('/naac/access'),
+  binary:    ()            => request('/naac/binary'),
+  register:  ()            => request('/naac/aqar'),
+  aqar:      (year)        => request(`/naac/aqar/${year}`),
+  document:  (year)        => requestBlob(`/naac/aqar/${year}/document`).then((b) => saveBlob(b, `AQAR-${year}.docx`)),
+  setStatus: (year, data)  => request(`/naac/aqar/${year}/status`, { method: 'PUT', body: JSON.stringify(data) }),
+  filings:   ()            => request('/naac/filings'),
+  saveFilings: (data)      => request('/naac/filings', { method: 'PUT', body: JSON.stringify(data) }),
 };
 
 export const placementsApi = {

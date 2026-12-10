@@ -17,6 +17,7 @@ from backend.app.models import obe as _obe_models  # outcomes, COs, mapping, ass
 from backend.app.models import feedback as _feedback_models  # feedback forms and responses, ATRs, exam results
 from backend.app.models import research as _research_models  # faculty records, research items, MoUs and extension
 from backend.app.models import institution as _institution_models  # progression, facility / finance figures, meetings
+from backend.app.models import naac as _naac_models  # AQAR register, figures filed on AISHE / NIRF / AICTE
 from backend.app.models import locker as _locker_models  # CampusLocker: documents, share links, access log
 from backend.app.models import college_docs as _college_docs_models  # documents read from the college website
 from backend.app.core.security import get_password_hash, verify_password
@@ -113,6 +114,11 @@ start_knowledge(crawl=settings.BACKGROUND_CRAWLS)
 if settings.BACKGROUND_CRAWLS:
     from backend.app.college_docs.scraper import start_background as start_college_docs
     start_college_docs()
+# Outcome-based education on autopilot: offerings, course set-up drafts, auto-apply, surveys, actions (daily)
+import os as _os
+if _os.getenv("OBE_AUTOMATION", "1") != "0":
+    from backend.app.obe.automation import start_scheduler as start_obe_automation
+    start_obe_automation()
 
 
 

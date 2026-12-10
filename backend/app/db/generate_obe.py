@@ -9,6 +9,9 @@ real IT courses (the timetable's subject codes) and the teachers who teach them.
   assessments  completed years: CIE-1, CIE-2, an assignment and the SEE, two questions per CO, as per-question
                totals only (no student's marks); course-exit surveys. The year in progress: the first assignment
   the loop     a few POs fall short in 2024-25; actions were taken, and they recover in 2025-26 (NBA 7.1)
+  SAR 2025     every question carries a Bloom level; courses are tagged with SDGs and complex-problem attributes
+               (WP1-WP7) from their subject; completed years get programme exit / alumni / employer survey results;
+               finally the programme moves to the 11 POs of GAPC v4.0 the way a real programme would (gapc.adopt_2025)
 
 Every generated row carries pilot_run = RUN, so `--remove` deletes exactly this data.
 
@@ -30,8 +33,9 @@ from backend.app.db.session import SessionLocal  # noqa: E402
 from backend.app.models.campus import TimetableEntryModel, UserModel  # noqa: E402
 from backend.app.models.obe import (  # noqa: E402
     ObeActionModel, ObeAssessmentModel, ObeCOModel, ObeCourseModel, ObeMappingModel, ObeOutcomeModel,
-    ObeQuestionModel, ObeSurveyModel,
+    ObePoSurveyModel, ObeQuestionModel, ObeSurveyModel,
 )
+from backend.app.obe import gapc as G  # noqa: E402
 from backend.app.models.services import RosterEntryModel  # noqa: E402
 from backend.app.obe import attainment as A  # noqa: E402
 
@@ -86,6 +90,12 @@ LAB_MAP = [{"PO1": 2, "PO5": 3, "PSO1": 3}, {"PO2": 2, "PO4": 3, "PSO1": 2},
            {"PO5": 3, "PO12": 2, "PSO2": 2}, {"PO3": 3, "PO9": 2, "PO10": 2, "PO11": 2, "PO8": 1, "PSO1": 3}]
 # How hard each PO is to attain here (0 = easy); 2024-25 shows the gaps that 2025-26's actions closed
 WEAK = {"PO6": 0.07, "PO7": 0.08, "PO10": 0.06, "PO11": 0.08}
+# Subject keywords -> SDGs and complex-problem attributes (a course coordinator would tag these by hand)
+SDG_TAGS = [("iot|internet of things|embedded", [9, 11]), ("data|machine learning|artificial|intelligen", [9, 3]),
+            ("security|cyber|crypt", [16, 9]), ("network|cloud|distributed", [9]), ("software|engineering|project", [8, 9]),
+            ("web|mobile|application", [4, 8]), ("database|information", [9]), ("environment|green|energy", [7, 13])]
+CEP_TAGS = [("project|pw", ["WP1", "WP2", "WP3", "WP6", "WP7"]), ("machine learning|artificial|data", ["WP1", "WP3"]),
+            ("software engineering|system design|distributed|cloud", ["WP2", "WP7"]), ("security|crypt", ["WP3", "WP5"])]
 
 
 def remove(db) -> dict:
@@ -97,6 +107,11 @@ def remove(db) -> dict:
     n["courses"] = db.query(ObeCourseModel).filter(ObeCourseModel.pilot_run == RUN).delete(synchronize_session=False)
     n["outcomes"] = db.query(ObeOutcomeModel).filter(ObeOutcomeModel.pilot_run == RUN).delete(synchronize_session=False)
     n["actions"] = db.query(ObeActionModel).filter(ObeActionModel.pilot_run == RUN).delete(synchronize_session=False)
+    n["po_surveys"] = db.query(ObePoSurveyModel).filter(ObePoSurveyModel.pilot_run == RUN).delete(synchronize_session=False)
+    from backend.app.models.feedback import FeedbackFormModel, FeedbackResponseModel
+    forms = [f for (f,) in db.query(FeedbackFormModel.id).filter(FeedbackFormModel.pilot_run == RUN)]     # surveys the automation opened
+    db.query(FeedbackResponseModel).filter(FeedbackResponseModel.form_id.in_(forms)).delete(synchronize_session=False)
+    n["survey_forms"] = db.query(FeedbackFormModel).filter(FeedbackFormModel.id.in_(forms)).delete(synchronize_session=False)
     db.commit()
     return n
 
@@ -142,6 +157,10 @@ def main():
                                    credits=1.5 if kind == "lab" else 2 if kind == "project" else 3,
                                    coordinator=periods[code].most_common(1)[0][0] if periods[code] else None,
                                    students=students, pilot_run=RUN)
+                low = f"{name} {code}".lower()
+                sdgs = sorted({n for pat, ns in SDG_TAGS if any(k in low for k in pat.split("|")) for n in ns})
+                cep = sorted({w for pat, ws in CEP_TAGS if any(k in low for k in pat.split("|")) for w in ws}, key=lambda w: int(w[2:]))
+                c.sdgs, c.cep = ",".join(map(str, sdgs)) or None, ",".join(cep) or None
                 db.add(c)
                 db.flush()
                 n_courses += 1
@@ -150,18 +169,23 @@ def main():
                     db.add(ObeCOModel(course_id=c.id, code=f"CO{i}", text=text.format(s=name), bloom=bloom))
                     for outcome, strength in maps[i - 1].items():
                         db.add(ObeMappingModel(course_id=c.id, co_code=f"CO{i}", outcome=outcome, strength=strength))
-                n_asm += assessments(db, c, len(templates), maps, year, students)
+                n_asm += assessments(db, c, [b for b, _ in templates], maps, year, students)
+        db.flush()
+        po_surveys(db)
         db.flush()
         actions(db)
         db.commit()
+        print(G.adopt_2025(db, PROG)["message"])
     finally:
         db.close()
-    print(f"IT OBE generated: {len(PEOS)} PEOs, {len(POS)} POs, {len(PSOS)} PSOs; {n_courses} course offerings "
+    print(f"IT OBE generated: {len(PEOS)} PEOs, {len(G.PO_2025)} POs (SAR 2025), {len(PSOS)} PSOs; {n_courses} course offerings "
           f"({len(DONE_YEARS)} completed years + {CURRENT}); {n_asm} assessments (totals only)")
 
 
-def assessments(db, c, n_cos, maps, year, students) -> int:
-    """Per-question totals for the year's assessments; how well each CO goes depends on the POs it serves."""
+def assessments(db, c, blooms, maps, year, students) -> int:
+    """Per-question totals for the year's assessments; how well each CO goes depends on the POs it serves. Part (a)
+    of each CO's pair asks at the CO's Bloom level, part (b) one level lower (internal tests lean lower-order)."""
+    n_cos = len(blooms)
     def ease(co_i):
         weak = max((WEAK.get(o, 0) for o in maps[co_i - 1]), default=0)
         if year == "2025-26":
@@ -194,7 +218,8 @@ def assessments(db, c, n_cos, maps, year, students) -> int:
                     p = max(0.25, min(0.97, ease(co_i) - (0.04 if kind == "external" else 0)))
                     reached = round(attempted * p)
                     mx = 10.0 if kind == "external" else 5.0
-                    db.add(ObeQuestionModel(assessment_id=a.id, label=f"Q{q}", co_code=f"CO{co_i}", max_marks=mx,
+                    lvl = int(blooms[co_i - 1][1]) - (0 if part == "a" else 1) - (1 if kind == "internal" and name.startswith("CIE") else 0)
+                    db.add(ObeQuestionModel(assessment_id=a.id, label=f"Q{q}", co_code=f"CO{co_i}", max_marks=mx, bloom=f"K{max(1, lvl)}",
                                             attempted=attempted, reached=reached, mean=round(mx * (0.35 + 0.5 * p), 2)))
             n += 1
     if year != CURRENT:
@@ -202,6 +227,20 @@ def assessments(db, c, n_cos, maps, year, students) -> int:
             db.add(ObeSurveyModel(course_id=c.id, co_code=f"CO{co_i}", responses=round(students * rng.uniform(0.6, 0.85)),
                                   mean=round(min(4.8, 3.4 + ease(co_i) * 1.4 + rng.uniform(-0.15, 0.15)), 2)))
     return n
+
+
+def po_surveys(db):
+    """Programme exit (every completed year), alumni and employer (from 2024-25) ratings 1-5 of each PO / PSO."""
+    for year in DONE_YEARS:
+        direct = {o["code"]: o["direct"] for o in A.programme_attainment(db, PROG, year)["outcomes"]}
+        for code, d in direct.items():
+            if d is None:
+                continue
+            for source, n in (("exit", rng.randint(150, 190)), ("alumni", rng.randint(35, 70)), ("employer", rng.randint(8, 18))):
+                if source != "exit" and year == "2023-24":
+                    continue
+                mean = round(max(2.2, min(4.8, d / 3 * 5 + rng.uniform(-0.45, 0.25))), 2)
+                db.add(ObePoSurveyModel(programme=PROG, year=year, outcome=code, source=source, responses=n, mean=mean, pilot_run=RUN))
 
 
 def actions(db):

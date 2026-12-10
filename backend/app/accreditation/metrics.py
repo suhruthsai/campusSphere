@@ -28,6 +28,8 @@ from backend.app.models.services import DocumentRequestModel, RosterEntryModel, 
 from backend.app.student_services.catalog import DOC_TYPES, STEP_SLA_HOURS
 from backend.app.student_services.workflow import academic_year
 
+from backend.app.accreditation.catalog import NBA_CRITERIA  # noqa: E402
+
 FRAMEWORKS = {
     "naac": {
         "id": "naac", "name": "NAAC", "long_name": "NAAC Self-Study Report (revised accreditation framework)",
@@ -42,19 +44,8 @@ FRAMEWORKS = {
         ],
     },
     "nba": {
-        "id": "nba", "name": "NBA", "long_name": "NBA Self-Assessment Report (UG Engineering)",
-        "criteria": [
-            ("1", "Vision, Mission and Program Educational Objectives"),
-            ("2", "Program Curriculum and Teaching-Learning Processes"),
-            ("3", "Course Outcomes and Program Outcomes"),
-            ("4", "Students' Performance"),
-            ("5", "Faculty Information and Contributions"),
-            ("6", "Facilities and Technical Support"),
-            ("7", "Continuous Improvement"),
-            ("8", "First Year Academics"),
-            ("9", "Student Support Systems"),
-            ("10", "Governance, Institutional Support and Financial Resources"),
-        ],
+        "id": "nba", "name": "NBA", "long_name": "NBA Self-Assessment Report 2025 (UG Engineering, Tier-I)",
+        "criteria": [(code, title) for code, title, _marks in NBA_CRITERIA],
     },
 }
 
@@ -760,6 +751,108 @@ def outcomes(c: Ctx) -> dict:
     }
 
 
+def _obe_progs(c: Ctx) -> list:
+    from backend.app.models.obe import ObeCourseModel
+    return sorted({dept_key(p) for (p,) in c.db.query(ObeCourseModel.programme).distinct() if c.scope.has(p)})
+
+
+def _last_done_year(c: Ctx, prog: str, or_current: bool = False):
+    """The latest completed year with offerings; with or_current, the year in progress when none is completed yet
+    (a programme in its first year of OBE records still shows its curriculum mapping)."""
+    from backend.app.models.obe import ObeCourseModel
+    current = academic_year(c.now)
+    have = {y for (y,) in c.db.query(ObeCourseModel.year).filter(ObeCourseModel.programme == prog).distinct()}
+    years = sorted(y for y in have if y < current)
+    if years:
+        return years[-1]
+    return current if or_current and current in have else None
+
+
+def obe_curriculum(c: Ctx) -> dict:
+    """NBA SAR 2025 1.4-1.6, 2.3: courses mapped to POs, complex engineering problems, SDGs, capstones."""
+    from backend.app.obe.attainment import programme_quality
+    from backend.app.obe.gapc import po_framework
+    progs = _obe_progs(c)
+    rows, lines = [], []
+    for p in progs:
+        y = _last_done_year(c, p, or_current=True)
+        if not y:
+            continue
+        q = programme_quality(c.db, p, y)
+        f = po_framework(c.db, p)
+        rows.append([p, y, f["label"], f"{q['mapped_pct']}%", q["cep_courses"], q["sdg_courses"], len(q["sdgs"]),
+                     f"{q['capstones_cep']} of {q['capstones']}"])
+        lines.append(f"{p} {y}: {q['mapped_pct']}% of {q['courses']} courses mapped, {q['cep_courses']} with complex problems, "
+                     f"{q['sdg_courses']} mapped to {len(q['sdgs'])} SDGs" + ("; still on the 12 older POs" if f["set"] == "legacy" else ""))
+    if not rows:
+        return gap("Outcome-based curriculum: mapping, complex problems, SDGs",
+                   "No course offerings with outcomes recorded for this scope.",
+                   "Record courses, COs and CO-PO mapping under Outcomes, and tag each course's SDGs and complex-problem attributes.")(c)
+    tagged = any(r[4] or r[5] for r in rows)
+    return {"title": "Outcome-based curriculum: mapping, complex problems, SDGs",
+            "value": rows[0][3] + " of courses mapped",
+            "detail": "; ".join(lines) + ("" if tagged else ". No course is tagged with SDGs or complex-problem attributes yet (Outcomes → course file)."),
+            "fix": None if tagged else "Course coordinators tag SDGs and WP1-WP7 attributes in each course file.",
+            "status": "live", "source": _src("obe_courses + obe_mapping", len(rows)),
+            "table": _table(["Programme", "Year", "PO set", "Mapped", "Complex-problem courses", "SDG courses", "SDGs", "Capstones with CEP"], rows)}
+
+
+def assessment_quality(c: Ctx) -> dict:
+    """NBA SAR 2025 3.1-3.2: Bloom's levels of question papers and COs left unassessed."""
+    from backend.app.obe.attainment import programme_quality
+    progs = _obe_progs(c)
+    rows, lines = [], []
+    for p in progs:
+        y = _last_done_year(c, p, or_current=True)
+        if not y:
+            continue
+        q = programme_quality(c.db, p, y)
+        lower = q["bloom"].get("K1", 0) + q["bloom"].get("K2", 0) if q["bloom"] else None
+        rows.append([p, y, q["bloom_tagged_courses"], q["courses"], "-" if lower is None else f"{lower:.0f}%",
+                     len(q["lower_order_heavy"]), q["unassessed_cos"]])
+        lines.append(f"{p} {y}: {q['bloom_tagged_courses']} of {q['courses']} courses have Bloom-tagged questions"
+                     + (f", {lower:.0f}% of their marks on K1-K2" if lower is not None else "")
+                     + f"; {q['unassessed_cos']} COs never assessed")
+    if not rows:
+        return gap("Assessment quality: Bloom's levels and CO coverage", "No assessments recorded for this scope.",
+                   "Import marks sheets with the optional Bloom row (Outcomes → course file → template).")(c)
+    tagged = any(r[2] for r in rows)
+    return {"title": "Assessment quality: Bloom's levels and CO coverage",
+            "value": f"{rows[0][2]} of {rows[0][3]} courses Bloom-tagged",
+            "detail": "; ".join(lines) + ".",
+            "fix": None if tagged else "Add the Bloom row (K1-K6) to marks sheets so question-paper quality can be shown.",
+            "status": "live", "source": _src("obe_questions (Bloom tags)", len(rows)),
+            "table": _table(["Programme", "Year", "Courses tagged", "Courses", "Lower-order marks", "Courses >60% lower-order", "COs not assessed"], rows)}
+
+
+def obe_actions(c: Ctx) -> dict:
+    """NBA SAR 2025 8.1: gaps in PO / PSO attainment and the actions recorded on them."""
+    from backend.app.models.obe import ObeActionModel
+    from backend.app.obe.attainment import programme_attainment
+    progs = _obe_progs(c)
+    rows = []
+    for p in progs:
+        y = _last_done_year(c, p)
+        if not y:
+            continue
+        r = programme_attainment(c.db, p, y)
+        acts = c.db.query(ObeActionModel).filter(ObeActionModel.programme == p).all()
+        covered = {a.outcome for a in acts if a.year == y}
+        open_gaps = [g["code"] for g in r["gaps"] if g["code"] not in covered]
+        rows.append([p, y, len(r["gaps"]), len(covered), ", ".join(open_gaps) or "none",
+                     sum(a.status == "done" for a in acts), len(acts)])
+    if not rows:
+        return gap("Closing the loop on PO gaps", "No completed year of outcome attainment for this scope.",
+                   "Record attainment under Outcomes; CampusSphere then lists the gaps and suggests actions.")(c)
+    open_total = sum(0 if r[4] == "none" else len(r[4].split(", ")) for r in rows)
+    return {"title": "Closing the loop on PO gaps",
+            "value": f"{open_total} gap{'s' if open_total != 1 else ''} without an action",
+            "detail": " ".join(f"{r[0]} {r[1]}: {r[2]} POs / PSOs below target, {r[3]} with actions; {r[5]} of {r[6]} actions done." for r in rows),
+            "fix": "Open Outcomes → PO attainment: each gap has a suggested action to adopt." if open_total else None,
+            "status": "live", "source": _src("obe_actions", sum(r[6] for r in rows)),
+            "table": _table(["Programme", "Year", "Gaps", "With actions", "Without actions", "Actions done", "Actions"], rows)}
+
+
 def placement(c: Ctx) -> dict:
     """NAAC 5.2.1-5.2.2 / NBA 4.6: share of each outgoing batch placed, in higher studies or starting up; the
     batch passing out now counts from the Placement Cell's drives so far."""
@@ -889,35 +982,38 @@ def gap(title: str, why: str, fix: str):
 
 # (id, NAAC (criterion, key indicator), NBA (criterion, focus) or None, function)
 METRICS = [
-    ("curriculum", ("C1", "1.1 Curricular Planning and Implementation"), ("2", "Teaching-learning plan"), curriculum_delivery),
-    ("feedback", ("C1", "1.4 Feedback System"), ("7", "Feedback and improvement"), feedback),
+    ("curriculum", ("C1", "1.1 Curricular Planning and Implementation"), ("1", "Curriculum structure"), curriculum_delivery),
+    ("feedback", ("C1", "1.4 Feedback System"), ("8", "Stakeholder feedback and actions"), feedback),
     ("enrolment", ("C2", "2.1 Student Enrolment and Profile"), ("4", "Enrolment"), enrolment),
     ("sfr", ("C2", "2.2 Catering to Student Diversity (student – teacher ratio)"), ("5", "Student-Faculty Ratio"), student_faculty_ratio),
     ("mentoring", ("C2", "2.3 Teaching-Learning Process (mentoring)"), ("9", "Mentoring system"), mentoring),
     ("continuity", ("C2", "2.3 Teaching-Learning Process"), ("2", "Teaching continuity"), teaching_continuity),
     ("attendance", ("C2", "2.3 Teaching-Learning Process"), ("2", "Attendance"), attendance),
     ("cadre", ("C2", "2.4 Teacher Profile and Quality"), ("5", "Faculty cadre proportion"), faculty_cadre),
-    ("load", ("C2", "2.4 Teacher Profile and Quality"), ("5", "Faculty workload"), teaching_load),
+    ("load", ("C2", "2.4 Teacher Profile and Quality"), ("6", "Faculty workload and appraisal"), teaching_load),
     ("outcomes", ("C2", "2.6 Student Performance and Learning Outcomes"), ("3", "CO–PO attainment"), outcomes),
     ("results", ("C2", "2.5 Evaluation Process / 2.6.3 Pass percentage"), ("4", "Students' performance"), results),
     ("faculty_quality", ("C2", "2.4 Teacher Profile and Quality"), ("5", "Faculty qualification, cadre and retention"), faculty_quality),
-    ("research", ("C3", "3.1-3.3 Research, publications"), ("5", "Faculty research and development"), research),
+    ("research", ("C3", "3.1-3.3 Research, publications"), ("6", "Faculty research and development"), research),
     ("extension", ("C3", "3.4-3.5 Extension and collaboration"), None, extension),
-    ("facilities", ("C4", "4.1 Physical Facilities"), ("6", "Classrooms and laboratories"), physical_facilities),
-    ("ict", ("C4", "4.1 Physical Facilities (ICT-enabled rooms)"), ("6", "ICT facilities"), ict_rooms),
-    ("utilisation", ("C4", "4.1 Physical Facilities (utilisation)"), ("6", "Room utilisation"), room_utilisation),
-    ("seats", ("C4", "4.4 Maintenance of Campus Infrastructure"), ("6", "Adequacy of rooms"), seat_utilisation),
-    ("library", ("C4", "4.2-4.4 Library, ICT and expenditure"), ("10", "Budget, library and internet"), resources),
+    ("facilities", ("C4", "4.1 Physical Facilities"), ("7", "Classrooms and laboratories"), physical_facilities),
+    ("ict", ("C4", "4.1 Physical Facilities (ICT-enabled rooms)"), ("7", "ICT facilities"), ict_rooms),
+    ("utilisation", ("C4", "4.1 Physical Facilities (utilisation)"), ("7", "Room utilisation"), room_utilisation),
+    ("seats", ("C4", "4.4 Maintenance of Campus Infrastructure"), ("7", "Adequacy of rooms"), seat_utilisation),
+    ("library", ("C4", "4.2-4.4 Library, ICT and expenditure"), ("9", "Budget, library and internet"), resources),
     ("documents", ("C5", "5.1 Student Support"), ("9", "Student services"), document_services),
     ("scholarships", ("C5", "5.1 Student Support (scholarships, freeships)"), ("9", "Financial support"), scholarships),
     ("progression", ("C5", "5.2 Student Progression"), ("4", "Students leaving"), progression),
     ("placement", ("C5", "5.2 Student Progression (placement, higher studies)"), ("4", "Placement and higher studies"), placement),
     ("activities", ("C5", "5.2-5.4 Progression, participation, alumni"), ("4", "Higher studies, awards and events"), activities),
-    ("egov", ("C6", "6.2 Strategy Development and Deployment (e-governance)"), ("10", "E-governance"), e_governance),
-    ("audit", ("C6", "6.2 Strategy Development and Deployment"), ("10", "Transparency and records"), audit_trail),
+    ("egov", ("C6", "6.2 Strategy Development and Deployment (e-governance)"), ("9", "E-governance"), e_governance),
+    ("audit", ("C6", "6.2 Strategy Development and Deployment"), ("9", "Transparency and records"), audit_trail),
     ("turnaround", ("C6", "6.2 Strategy Development and Deployment"), ("9", "Grievance and service turnaround"), service_turnaround),
     ("green", ("C7", "7.1 Institutional Values and Social Responsibilities"), None, green),
-    ("governance", ("C6", "6.2.3 / 6.5 Functioning of bodies and the IQAC"), ("10", "Governance and transparency"), governance),
+    ("governance", ("C6", "6.2.3 / 6.5 Functioning of bodies and the IQAC"), ("9", "Governance and transparency"), governance),
+    ("obe_curriculum", ("C1", "1.1 Curricular Planning (outcome mapping, SDGs)"), ("1", "Outcome mapping, complex problems, SDGs"), obe_curriculum),
+    ("assessment_quality", ("C2", "2.5 Evaluation Process (question quality)"), ("3", "Assessment quality: Bloom's levels, CO coverage"), assessment_quality),
+    ("obe_actions", None, ("8", "Actions on PO attainment gaps"), obe_actions),
 ]
 
 STATUS_ORDER = ["live", "test_mode", "simulated", "missing"]

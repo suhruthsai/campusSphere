@@ -71,6 +71,7 @@ const FacultyResearch = lazy(() => import('./pages/research/FacultyResearch.jsx'
 const MyResearch = lazy(() => import('./pages/research/MyResearch.jsx'));
 const InstitutionRecords = lazy(() => import('./pages/admin/InstitutionRecords.jsx'));
 const Readiness = lazy(() => import('./pages/admin/Readiness.jsx'));
+const NaacAutopilot = lazy(() => import('./pages/admin/NaacAutopilot.jsx'));
 const Feedback = lazy(() => import('./pages/feedback/Feedback.jsx'));
 const PublicFeedback = lazy(() => import('./pages/feedback/PublicFeedback.jsx'));
 const Placements = lazy(() => import('./pages/placements/Placements.jsx'));
@@ -176,6 +177,7 @@ function AppRoutes() {
               <Route path="/accreditation"       element={<ProtectedRoute allowedRoles={['admin', 'faculty']}><Accreditation /></ProtectedRoute>} />
               <Route path="/accreditation/faculty" element={<ProtectedRoute allowedRoles={['admin', 'faculty', 'staff']}><FacultyResearch /></ProtectedRoute>} />
               <Route path="/accreditation/readiness" element={<ProtectedRoute allowedRoles={['admin', 'faculty', 'staff']}><Readiness /></ProtectedRoute>} />
+              <Route path="/accreditation/naac" element={<ProtectedRoute allowedRoles={['admin', 'faculty', 'staff']}><NaacAutopilot /></ProtectedRoute>} />
               <Route path="/accreditation/institution" element={<ProtectedRoute allowedRoles={['admin', 'faculty', 'staff']}><InstitutionRecords /></ProtectedRoute>} />
               <Route path="/my-research"         element={<ProtectedRoute allowedRoles={['faculty']}><MyResearch /></ProtectedRoute>} />
               <Route path="/accreditation/results" element={<ProtectedRoute allowedRoles={['admin', 'faculty', 'staff']}><Results /></ProtectedRoute>} />

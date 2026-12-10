@@ -31,6 +31,12 @@ ADDED_COLUMNS = {
         ("issued_on", "DATE"),
         ("copies_received", "INTEGER DEFAULT 0"),
     ],
+    "obe_courses": [                # NBA SAR 2025: SDGs and complex-problem attributes a course addresses
+        ("sdgs", "VARCHAR"),
+        ("cep", "VARCHAR"),
+    ],
+    "obe_questions": [("bloom", "VARCHAR")],                 # Bloom's level of each question (optional sheet row)
+    "obe_settings": [("po_direct_weight", "FLOAT DEFAULT 0.8")],
     "student_profiles": [           # what the student wants to be called (greetings), if not their given name
         ("preferred_name", "VARCHAR"),
     ],

@@ -72,7 +72,7 @@ LIVE_AREAS = {"attendance": "attendance", "documents": "requests", "turnaround":
               "audit": "requests", "placement": "placements", "progression": "requests", "outcomes": "obe",
               "feedback": "feedback", "results": "feedback", "faculty_quality": "research", "research": "research",
               "extension": "research", "activities": "institution", "library": "institution", "green": "institution",
-              "governance": "institution"}
+              "governance": "institution", "obe_curriculum": "obe", "assessment_quality": "obe", "obe_actions": "obe"}
 
 
 def generated_areas(db: Session) -> set:

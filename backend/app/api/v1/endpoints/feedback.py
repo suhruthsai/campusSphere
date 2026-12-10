@@ -25,7 +25,7 @@ from backend.app.core.rate_limit import SlidingWindowLimiter, client_ip
 from backend.app.core.security import get_current_user
 from backend.app.db.session import get_db
 from backend.app.models.feedback import FeedbackATRModel, FeedbackFormModel, FeedbackResponseModel
-from backend.app.models.obe import ObeCOModel, ObeCourseModel, ObeSurveyModel
+from backend.app.models.obe import ObeCOModel, ObeCourseModel, ObeOutcomeModel, ObePoSurveyModel, ObeSurveyModel
 from backend.app.models.services import StudentProfileModel
 
 router = APIRouter()
@@ -45,6 +45,7 @@ TEMPLATES = {
         "Doubts are cleared patiently", "Classes start and end on time", "ICT tools are used well",
         "Internal evaluation is fair and transparent", "Overall, I rate this teacher highly"]),
     "course_exit": ("Course-exit survey", "students", []),           # one question per CO
+    "programme_exit": ("Programme exit survey", "students", []),     # one question per PO / PSO (indirect PO attainment)
     "facilities": ("Students' feedback on facilities", "students", [
         "Classrooms are comfortable and well equipped", "Laboratories are adequate and maintained", "The library meets my needs",
         "Internet / Wi-Fi works reliably", "The canteen is hygienic and affordable", "Sports facilities are adequate",
@@ -70,8 +71,12 @@ TEMPLATES = {
 LABELS = {k: v[0] for k, v in TEMPLATES.items()}
 
 
-def _questions(kind: str, cos: list) -> list:
-    if kind == "course_exit":
+def _questions(kind: str, cos: list, outcomes: Optional[list] = None) -> list:
+    if kind == "programme_exit" or (outcomes and kind in ("alumni", "employer")):
+        lead = {"programme_exit": "I am able to", "alumni": "My programme prepared me to",
+                "employer": "Graduates of this programme we employ can"}[kind]
+        qs = [{"id": f"q{i}", "type": R, "po": o.code, "text": f"{lead}: {o.text}"} for i, o in enumerate(outcomes or [], 1)]
+    elif kind == "course_exit":
         qs = [{"id": f"q{i}", "type": R, "co": c.code, "text": f"I am able to: {c.text}"} for i, c in enumerate(cos, 1)]
     else:
         qs = [{"id": f"q{i}", "type": R, "text": t} for i, t in enumerate(TEMPLATES[kind][2], 1)]
@@ -139,7 +144,7 @@ def forms(year: Optional[str] = None, programme: Optional[str] = None, db: Sessi
 
 
 class FormIn(BaseModel):
-    kind: Literal["curriculum", "teaching", "course_exit", "facilities", "faculty", "alumni", "employer", "parent", "sss"]
+    kind: Literal["curriculum", "teaching", "course_exit", "programme_exit", "facilities", "faculty", "alumni", "employer", "parent", "sss"]
     programme: Optional[str] = Field(None, max_length=20)
     year: str = Field(..., pattern=r"^\d{4}-\d{2}$")
     study_year: Optional[int] = Field(None, ge=1, le=4)
@@ -163,11 +168,18 @@ def create_form(body: FormIn, db: Session = Depends(get_db), current: dict = Dep
         cos = db.query(ObeCOModel).filter(ObeCOModel.course_id == course.id).order_by(ObeCOModel.code).all()
         if body.kind == "course_exit" and not cos:
             raise HTTPException(status_code=422, detail="The course has no COs yet")
+    outcomes = None
+    if body.kind == "programme_exit":
+        if not prog:
+            raise HTTPException(status_code=422, detail="Choose the programme")
+        outcomes = db.query(ObeOutcomeModel).filter(ObeOutcomeModel.programme == prog, ObeOutcomeModel.kind.in_(["PO", "PSO"]))             .order_by(ObeOutcomeModel.kind, ObeOutcomeModel.ord).all()
+        if not outcomes:
+            raise HTTPException(status_code=422, detail="The programme has no POs yet")
     label, audience, _ = TEMPLATES[body.kind]
     title = body.title or f"{label}{f' · {course.code} {course.name}' if course else ''}{f' · {prog}' if prog else ''} · {body.year}"
     f = FeedbackFormModel(title=title, kind=body.kind, audience=audience, programme=prog, year=body.year,
                           study_year=body.study_year or ((course.semester + 1) // 2 if course and course.semester else None),
-                          course_id=course.id if course else None, questions=_questions(body.kind, cos), closes_at=body.closes_at,
+                          course_id=course.id if course else None, questions=_questions(body.kind, cos, outcomes), closes_at=body.closes_at,
                           salt=secrets.token_hex(16), created_by=current["sub"])
     db.add(f)
     db.commit()
@@ -190,10 +202,35 @@ def set_status(form_id: int, body: StatusIn, db: Session = Depends(get_db), curr
         f.opens_at = f.opens_at or datetime.utcnow()
         if f.audience == "public" and not f.public_code:
             f.public_code = secrets.token_urlsafe(8)
-    if body.status == "closed" and f.kind == "course_exit" and f.course_id:
-        _to_course_survey(db, f)
+    if body.status == "closed":
+        close_hooks(db, f)
     db.commit()
     return {"message": f"Form {body.status}", "public_code": f.public_code}
+
+
+def close_hooks(db: Session, f: FeedbackFormModel):
+    """What a closed form feeds: course-exit -> indirect CO attainment; PO-rated forms -> indirect PO attainment."""
+    if f.kind == "course_exit" and f.course_id:
+        _to_course_survey(db, f)
+    if f.programme and any(q.get("po") for q in f.questions):
+        _to_po_survey(db, f)
+
+
+PO_SOURCE = {"programme_exit": "exit", "alumni": "alumni", "employer": "employer"}
+
+
+def _to_po_survey(db: Session, f: FeedbackFormModel):
+    """A closed programme-exit / alumni / employer form rating POs becomes the programme's indirect PO attainment."""
+    source = PO_SOURCE.get(f.kind)
+    if not source:
+        return
+    stats = _stats(db, f)
+    for q in f.questions:
+        if q.get("po") and stats[q["id"]]["n"]:
+            row = db.query(ObePoSurveyModel).filter(ObePoSurveyModel.programme == f.programme, ObePoSurveyModel.year == f.year,
+                                                    ObePoSurveyModel.outcome == q["po"], ObePoSurveyModel.source == source).first() or                 ObePoSurveyModel(programme=f.programme, year=f.year, outcome=q["po"], source=source)
+            row.responses, row.mean, row.pilot_run = stats[q["id"]]["n"], stats[q["id"]]["mean"], f.pilot_run if hasattr(f, "pilot_run") else None
+            db.add(row)
 
 
 def _to_course_survey(db: Session, f: FeedbackFormModel):

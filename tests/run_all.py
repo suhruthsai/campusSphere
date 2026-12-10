@@ -46,6 +46,11 @@ SUITES = {
     "research": ["test_research.py", DB, ENV],
     "institution": ["test_institution.py", DB, ENV, CREDS],
     "readiness": ["test_readiness.py", DB, ENV, CREDS],
+    "naac": ["test_naac.py", DB, ENV, CREDS],
+    "obe_automation": ["test_obe_automation.py", DB, ENV, CREDS],
+    "paper_layouts": ["test_paper_layouts.py"],     # offline
+    "obe_year": ["sim_obe_year.py"],
+    "new_endpoints": ["sweep_new_endpoints.py"],    # in-process on a scratch copy; SIM_PG_URL for PostgreSQL                # a whole year simulated on a scratch copy of the database
     "password_reset": ["test_password_reset.py", DB, ENV],
 }
 

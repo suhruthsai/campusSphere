@@ -6,7 +6,7 @@ import {
   Archive, BarChart3, Building2, CalendarClock, CalendarDays, ChartNoAxesCombined, ClipboardCheck, DoorClosed,
   DoorOpen, FileCheck, FileText, Gauge, GraduationCap, Home, IndianRupee, Layers, ListChecks, Map, MapPinned,
   ScrollText, Settings, ShieldCheck, Timer, Users, BookOpen, Briefcase, LayoutGrid, Wrench, Megaphone, ClipboardList, Trophy,
-  MessageSquareText, Award, FlaskConical, Microscope, Landmark, BadgeCheck, FolderLock,
+  MessageSquareText, Award, FlaskConical, Microscope, Landmark, BadgeCheck, FolderLock, Sparkles,
 } from 'lucide-react';
 
 const NOTICES = { to: '/notices', label: 'Notices', icon: Megaphone };
@@ -29,6 +29,7 @@ const DESKS = (roles) => [
   roles.management        && { to: '/accreditation',       label: 'Accreditation',   icon: ShieldCheck, color: '#00FFB3' },
   (roles.management || roles.accreditation_team) && { to: '/accreditation/workspace', label: 'Accreditation workspace', icon: ClipboardCheck, color: '#A78BFA' },
   (roles.management || roles.accreditation_team) && { to: '/accreditation/readiness', label: 'Readiness & mock visit', icon: BadgeCheck, color: '#4ADE80' },
+  (roles.management || roles.accreditation_team) && { to: '/accreditation/naac', label: 'NAAC autopilot', icon: Sparkles, color: '#2DD4BF' },
   (roles.management || roles.accreditation_team || roles.course_coordinator) && { to: '/accreditation/outcomes', label: 'Outcomes (OBE)', icon: Gauge, color: '#22D3EE' },
   (roles.management || roles.accreditation_team || roles.coe) && { to: '/accreditation/results', label: 'Results', icon: Award, color: '#34D399' },
   (roles.management || roles.accreditation_team) && { to: '/accreditation/faculty', label: 'Faculty & research', icon: Microscope, color: '#FB7185' },
@@ -128,6 +129,7 @@ function admin() {
         { to: '/accreditation',       label: 'Accreditation',    icon: ShieldCheck,         color: '#00FFB3' },
         { to: '/accreditation/workspace', label: 'Accreditation workspace', icon: ClipboardCheck, color: '#A78BFA' },
         { to: '/accreditation/readiness', label: 'Readiness & mock visit', icon: BadgeCheck, color: '#4ADE80' },
+        { to: '/accreditation/naac', label: 'NAAC autopilot', icon: Sparkles, color: '#2DD4BF' },
         { to: '/accreditation/outcomes', label: 'Outcomes (OBE)', icon: Gauge, color: '#22D3EE' },
         { to: '/accreditation/results', label: 'Results', icon: Award, color: '#34D399' },
         { to: '/feedback', label: 'Feedback & ATRs', icon: MessageSquareText, color: '#F472B6' },

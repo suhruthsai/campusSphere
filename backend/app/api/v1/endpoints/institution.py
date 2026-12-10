@@ -31,7 +31,7 @@ KEYS = {
     "library_books_spend":   ("Books and journals purchased (₹ lakh)", "lakh", "4.2.3", "library"),
     "library_eresources":    ("E-resources subscribed (e-journals, e-books, databases)", "count", "4.2.2", "library"),
     "library_footfall":      ("Library users per day (students and teachers)", "count", "4.2.4", "library"),
-    "library_volumes":       ("Library volumes", "count", "10.4", "library"),
+    "library_volumes":       ("Library volumes", "count", "9.9", "library"),
     "computers":             ("Computers for students", "count", "4.3.2", "ict"),
     "bandwidth_mbps":        ("Internet bandwidth (Mbps)", "mbps", "4.3.3", "ict"),
     "smart_rooms":           ("ICT-enabled classrooms and seminar halls", "count", "4.3.1", "ict"),

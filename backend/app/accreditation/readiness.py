@@ -85,6 +85,10 @@ def dvv_checks(db: Session, framework: str, programme: str = "", g: dict = None)
         if last["sfr"] and last["sfr"] > 20:
             out.append(_f("medium", "Faculty", f"{programme} SFR is {last['sfr']} in {last['year']} (NBA expects 20 or better).",
                           "Recruit faculty or document the plan; NBA 5.1 marks fall as SFR rises.", "5.1"))
+    if framework == "naac":                            # One Nation One Data: figures filed on AISHE / NIRF / AICTE
+        from backend.app.naac.consistency import findings
+        for sev, msg, fix in findings(db, g["assessment_years"]):
+            out.append(_f(sev, "Portals", msg, fix, None))
     unconfirmed = db.query(InstitutionFactModel).filter(InstitutionFactModel.verified == False).count()  # noqa: E712
     if unconfirmed:
         out.append(_f("low", "Profile", f"{unconfirmed} college facts read from the website are not confirmed by the IQAC.",

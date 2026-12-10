@@ -57,7 +57,7 @@ check("checks ordered by severity", [c["severity"] for c in r["checks"]] == sort
                                                                                      key=["blocker", "high", "medium", "low"].index))
 check("NBA without a programme -> 422", call("GET", "/accreditation/readiness?framework=nba", admin)[0] == 422)
 s, n, _ = call("GET", "/accreditation/readiness?framework=nba&programme=IT", admin)
-check("NBA IT readiness: 10 criteria", s == 200 and len(n["estimate"]["criteria"]) == 10, s)
+check("NBA IT readiness: 9 criteria (SAR 2025)", s == 200 and len(n["estimate"]["criteria"]) == 9, s)
 check("teacher off the team -> 403", call("GET", "/accreditation/readiness?framework=naac", teacher)[0] == 403)
 
 s, wb, cd = call("GET", "/accreditation/export/workbook?framework=naac", admin, raw=True)

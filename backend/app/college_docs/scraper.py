@@ -71,8 +71,9 @@ RULES = [
 ]
 
 
-OLD_SYLLABUS = re.compile(r"old syllabus|non[- ]?cbcs|(19\d\d|200\d|201\d)")
-NEW_YEAR = re.compile(r"202\d|r2\d")
+OLD_LABEL = re.compile(r"old syllabus|non[- ]?cbcs")             # the website says so itself
+OLD_YEAR = re.compile(r"\b(19\d\d|200\d|201\d)\b")
+NEW_YEAR = re.compile(r"\b202\d\b|\br2\d\b")
 
 
 def categorise(*texts: str) -> str:
@@ -80,9 +81,12 @@ def categorise(*texts: str) -> str:
         low = (text or "").lower()
         for key, pattern in RULES:
             if re.search(pattern, low):
-                # Syllabi of regulations that ended before 2020 are kept, but apart from the current ones
-                if key == "syllabus" and OLD_SYLLABUS.search(" ".join(t.lower() for t in texts if t)) and not NEW_YEAR.search(" ".join(t.lower() for t in texts if t)):
-                    return "archive"
+                # Syllabi the website files as old, or of regulations that ended before 2020, are kept apart from
+                # the current ones
+                if key == "syllabus":
+                    every = " ".join(t.lower() for t in texts if t)
+                    if OLD_LABEL.search(every) or (OLD_YEAR.search(every) and not NEW_YEAR.search(every)):
+                        return "archive"
                 return key
     return "other"
 

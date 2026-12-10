@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from backend.app.core.security import get_current_user
-from backend.app.api.v1.endpoints import locker, accreditation, auth, ai, guide, knowledge, utilization, buildings, monitoring, routing, media, attendance, events, announcements, classrooms, timetable, subjects, faculty_profiles, substitutions, services, joining, leaving, reports, placements, obe, feedback, results, research, institution
+from backend.app.api.v1.endpoints import locker, accreditation, auth, ai, guide, knowledge, utilization, buildings, monitoring, routing, media, attendance, events, announcements, classrooms, timetable, subjects, faculty_profiles, substitutions, services, joining, leaving, reports, placements, obe, feedback, results, research, institution, naac
 
 api_router = APIRouter()
 
@@ -50,4 +50,5 @@ api_router.include_router(results.router,          prefix="/results",          t
 api_router.include_router(obe.router,              prefix="/obe",              tags=["Outcome-based education"], dependencies=authed)
 api_router.include_router(placements.router,       prefix="/placements",       tags=["Placements"],            dependencies=authed)
 api_router.include_router(reports.router,          prefix="/reports",          tags=["Department report"],     dependencies=authed)
+api_router.include_router(naac.router,             prefix="/naac",             tags=["NAAC autopilot"],        dependencies=authed)
 api_router.include_router(accreditation.router,    prefix="/accreditation",    tags=["Accreditation"],         dependencies=authed)
