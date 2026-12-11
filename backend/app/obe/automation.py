@@ -8,8 +8,9 @@ from teachers. Each step is safe to repeat: it only does what is not done yet.
   3 drafts       a set-up draft (COs, mapping, SDGs, attributes) for each offering without COs; the coordinator
                  approves it in one click
   4 auto-apply   drafts nobody reviewed within review_days apply themselves, recorded as "applied without review"
-  5 surveys      course-exit surveys open to the class survey_before_end_days before the semester ends and close
-                 after survey_open_days; closing feeds indirect CO attainment. Once a year (even semester): the
+  5 surveys      course-exit surveys open to the class survey_before_end_days before the semester ends (or, for a
+                 course set up late, up to survey_late_days after it) and close after survey_open_days; closing
+                 feeds indirect CO attainment. Once a year (even semester): the
                  programme-exit survey for final-year students and PO-rated alumni / employer surveys (public links),
                  feeding indirect PO attainment
   6 actions      every PO / PSO below target in the last completed year gets a planned action (the suggestion), for
@@ -41,6 +42,7 @@ DEFAULTS = {
     "surveys": True,
     "survey_before_end_days": 14,
     "survey_open_days": 10,
+    "survey_late_days": 14,     # a course set up after the window still gets its survey this long after the semester ends
     "odd_sem_end": "12-15",     # month-day the odd semester ends (in the academic year's first calendar year)
     "even_sem_end": "05-15",    # month-day the even semester ends (in the second)
     "auto_actions": True,
@@ -197,13 +199,15 @@ def surveys(db: Session, year: str, now: datetime, st: dict) -> dict:
         f.status = "closed"
         close_hooks(db, f)
         out["closed"] += 1
-    before, days = int(st["survey_before_end_days"]), int(st["survey_open_days"])
+    before, days, late = int(st["survey_before_end_days"]), int(st["survey_open_days"]), int(st.get("survey_late_days", 0))
     have = {(f.kind, f.course_id or f.programme) for f in db.query(FeedbackFormModel).filter(FeedbackFormModel.year == year)}
     # Surveys reach real students, alumni and employers: never about demonstration (pilot) courses
     for c in db.query(ObeCourseModel).filter(ObeCourseModel.year == year, ObeCourseModel.semester.isnot(None),
                                              ObeCourseModel.pilot_run.is_(None)):
         end = sem_end(year, c.semester, st)
-        if not (end - timedelta(days=before) <= today <= end) or ("course_exit", c.id) in have:
+        # the window runs from `before` days ahead of the semester end to `late` days after it, so a course whose COs
+        # arrive late (a draft applied after review) is still surveyed while its students sit the exams
+        if not (end - timedelta(days=before) <= today <= end + timedelta(days=late)) or ("course_exit", c.id) in have:
             continue
         cos = db.query(ObeCOModel).filter(ObeCOModel.course_id == c.id).order_by(ObeCOModel.code).all()
         if not cos:

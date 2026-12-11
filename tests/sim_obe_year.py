@@ -218,7 +218,7 @@ forms = db.query(FeedbackFormModel).filter(FeedbackFormModel.created_by == "Camp
                                            FeedbackFormModel.year == YEAR).all()
 odd_with_cos = [c for c in db.query(ObeCourseModel).filter(ObeCourseModel.year == YEAR, ObeCourseModel.pilot_run.is_(None)) if c.semester % 2 == 1
                 and db.query(ObeCOModel.id).filter(ObeCOModel.course_id == c.id).first()]
-in_window = odd_end - timedelta(days=st_["survey_before_end_days"]) <= W1.date() <= odd_end
+in_window = odd_end - timedelta(days=st_["survey_before_end_days"]) <= W1.date() <= odd_end + timedelta(days=st_.get("survey_late_days", 0))
 if in_window:
     check("a course-exit survey for every odd-semester course with COs", {f.course_id for f in forms} == {c.id for c in odd_with_cos},
           (len(forms), len(odd_with_cos)))
@@ -268,6 +268,26 @@ if in_window:
     check("CO attainment now includes the survey", any(c["indirect"] is not None for c in att["cos"]))
 else:
     print(f"   (skipped: {W1.date()} is outside the odd-semester window ending {odd_end})")
+
+section("Late set-up: COs that arrive after the semester ends")
+late = st_.get("survey_late_days", 0)
+lc = next((c for c in odd_with_cos if not db.query(FeedbackResponseModel.id).join(
+    FeedbackFormModel, FeedbackFormModel.id == FeedbackResponseModel.form_id).filter(FeedbackFormModel.course_id == c.id).first()), None)
+if lc and late:
+    def unsurvey():                                   # in the copy only: as if the course had no survey yet
+        db.query(FeedbackFormModel).filter(FeedbackFormModel.course_id == lc.id, FeedbackFormModel.kind == "course_exit").delete()
+        db.commit()
+    def surveyed():
+        return db.query(FeedbackFormModel).filter(FeedbackFormModel.course_id == lc.id, FeedbackFormModel.kind == "course_exit",
+                                                  FeedbackFormModel.status == "open").count()
+    unsurvey()
+    AU.run(db, now=datetime.combine(odd_end + timedelta(days=2), datetime.min.time()) + timedelta(hours=6), force=True)
+    check(f"set up 2 days after the semester ended: its course-exit survey still opens (grace {late} days)", surveyed() == 1)
+    unsurvey()
+    AU.run(db, now=datetime.combine(odd_end + timedelta(days=late + 1), datetime.min.time()) + timedelta(hours=6), force=True)
+    check("after the grace period: no survey opens", surveyed() == 0)
+else:
+    print("   (skipped: no odd-semester course with COs and no answers, or the grace period is 0)")
 
 section("Even-semester window: programme exit, alumni, employer")
 even_end = AU.sem_end(YEAR, 2, st_)

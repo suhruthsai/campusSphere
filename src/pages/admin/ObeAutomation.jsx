@@ -307,7 +307,7 @@ export function Automation() {
               {[['enabled', 'Run daily'], ['sync_offerings', 'Create offerings from the timetable'], ['auto_apply', 'Apply unreviewed drafts'], ['surveys', 'Run surveys'], ['auto_actions', 'Plan actions on gaps']].map(([k, l]) => (
                 <label key={k} className="flex items-center gap-2 text-slate-300"><input type="checkbox" disabled={!s.can_manage} checked={!!form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.checked }))} />{l}</label>
               ))}
-              {[['review_days', 'Review window (days)'], ['survey_before_end_days', 'Surveys open, days before semester end'], ['survey_open_days', 'Surveys stay open (days)'], ['max_drafts_per_run', 'Drafts per run']].map(([k, l]) => (
+              {[['review_days', 'Review window (days)'], ['survey_before_end_days', 'Surveys open, days before semester end'], ['survey_open_days', 'Surveys stay open (days)'], ['survey_late_days', 'Late surveys allowed, days after semester end'], ['max_drafts_per_run', 'Drafts per run']].map(([k, l]) => (
                 <label key={k} className="text-slate-500">{l}<input type="number" disabled={!s.can_manage} className={inputCls} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: Number(e.target.value) }))} /></label>
               ))}
               {[['odd_sem_end', 'Odd semester ends (MM-DD)'], ['even_sem_end', 'Even semester ends (MM-DD)']].map(([k, l]) => (

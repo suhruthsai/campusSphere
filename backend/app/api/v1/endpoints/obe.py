@@ -889,6 +889,7 @@ class AutomationSettingsIn(BaseModel):
     surveys: Optional[bool] = None
     survey_before_end_days: Optional[int] = Field(None, ge=1, le=60)
     survey_open_days: Optional[int] = Field(None, ge=1, le=60)
+    survey_late_days: Optional[int] = Field(None, ge=0, le=60)
     odd_sem_end: Optional[str] = Field(None, pattern=r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
     even_sem_end: Optional[str] = Field(None, pattern=r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
     auto_actions: Optional[bool] = None
