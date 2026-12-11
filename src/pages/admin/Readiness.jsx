@@ -54,7 +54,7 @@ function ReadinessView({ fw, prog }) {
         <p className="mt-3 text-[11px] text-slate-500">{e.note} Green: fileable now · light: as recorded.</p>
       </section>
       <section className="glass rounded-2xl p-5">
-        <h2 className="section-title mb-3">What NAAC's DVV / the peer team would flag ({d.checks.length})</h2>
+        <h2 className="section-title mb-3">{fw === 'nba' ? "What NBA's evaluators" : "What NAAC's DVV / the peer team"} would flag ({d.checks.length})</h2>
         {d.checks.length === 0 ? <p className="flex items-center gap-2 text-emerald-300"><CheckCircle2 size={16} /> Nothing found.</p> : (
           <ul className="space-y-2">
             {d.checks.map((c, i) => (

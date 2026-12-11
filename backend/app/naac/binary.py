@@ -85,7 +85,7 @@ def checklist(db: Session, est: dict = None) -> list:
     out.append(_c("evidence", "Figures backed by evidence", "pass" if pct >= 70 else "partial" if pct >= 40 else "fail",
                   f"{pct}% of NAAC's quantitative weight is fileable now (value with evidence, or live records).",
                   None if pct >= 70 else "Attach evidence to the workspace's values; see Readiness for the list.", "Evidence"))
-    gen = sorted(W.generated_areas(db)) + (["portal filings"] if cmp["demo_data"] else [])
+    gen = sorted(W.generated_areas(db))                # includes "portal filings" when demo returns are loaded
     out.append(_c("real_data", "No demonstration data", "pass" if not gen else "fail",
                   "All figures rest on real records." if not gen else f"Demonstration data loaded: {', '.join(gen)}.",
                   None if not gen else "Remove the generated pilot data before preparing the submission.", "Data"))

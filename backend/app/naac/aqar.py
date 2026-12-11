@@ -125,7 +125,7 @@ def compile_aqar(db: Session, year: str, g: dict = None) -> dict:
     cons = X.compare(db, [year])
     reg = db.query(AqarModel).filter(AqarModel.year == year).first()
     return {
-        "year": year, "generated_at": datetime.utcnow().isoformat(), "demo_data": gen + (["filings"] if cons["demo_data"] else []),
+        "year": year, "generated_at": datetime.utcnow().isoformat(), "demo_data": gen,
         "due": due_date(db, year).isoformat(), "register": register_row(db, year, reg),
         "profile_facts": [{"label": label, "value": fx[k].value, "verified": fx[k].verified} for k, label in PROFILE_FACTS if k in fx],
         "iqac": {"meetings": [{"date": m.held_on.isoformat(), "attendees": m.attendees, "agenda": m.agenda, "minutes": bool(m.minutes)} for m in iqac],

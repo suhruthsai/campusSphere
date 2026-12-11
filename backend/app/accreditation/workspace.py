@@ -100,6 +100,9 @@ def generated_areas(db: Session) -> set:
     from backend.app.models.institution import MeetingModel
     if db.query(MeetingModel.id).filter(MeetingModel.pilot_run.isnot(None)).first():
         out.add("institution")
+    from backend.app.models.naac import ExternalFilingModel
+    if db.query(ExternalFilingModel.id).filter(ExternalFilingModel.pilot_run.isnot(None)).first():
+        out.add("portal filings")        # demonstration AISHE / NIRF / AICTE returns (generate_portal_filings.py)
     return out
 
 
