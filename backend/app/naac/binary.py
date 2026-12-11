@@ -71,11 +71,15 @@ def checklist(db: Session, est: dict = None) -> list:
                   f"NIRF figures recorded for {years[0]}." if years[0] in fil["nirf"] else f"No NIRF figures recorded for {years[0]}.",
                   None if years[0] in fil["nirf"] else "Record the NIRF data submitted for the latest year.", "Data"))
     cmp = X.compare(db, years)
-    mism = cmp["counts"].get("mismatch", 0)
-    out.append(_c("consistency", "Data consistent with AISHE / NIRF / AICTE", "pass" if not mism and cmp["counts"].get("ok") else
-                  "fail" if mism else "partial",
-                  f"{cmp['counts'].get('ok', 0)} figures agree, {mism} disagree, {cmp['counts'].get('ours_missing', 0)} filed but not recorded here.",
-                  None if not mism else "Reconcile each mismatch (Portal check) before NAAC's automatic cross-verification finds it.", "Data"))
+    mism, agree, theirs = cmp["counts"].get("mismatch", 0), cmp["counts"].get("ok", 0), cmp["counts"].get("ours_missing", 0)
+    if not (mism or agree or theirs):          # nothing filed on any portal yet: say so instead of "0 agree, 0 disagree"
+        out.append(_c("consistency", "Data consistent with AISHE / NIRF / AICTE", "partial",
+                      "Nothing to compare yet: no figures filed on AISHE, NIRF or AICTE are recorded here.",
+                      "Record the figures the college filed on each portal (Portal check); CampusSphere then compares them with its own.", "Data"))
+    else:
+        out.append(_c("consistency", "Data consistent with AISHE / NIRF / AICTE", "pass" if not mism and agree else "fail" if mism else "partial",
+                      f"{agree} figures agree, {mism} disagree, {theirs} filed but not recorded here.",
+                      None if not mism else "Reconcile each mismatch (Portal check) before NAAC's automatic cross-verification finds it.", "Data"))
     est = est or R.estimate(db, "naac")
     pct = round(100 * est["fileable"] / est["max"]) if est["max"] else 0
     out.append(_c("evidence", "Figures backed by evidence", "pass" if pct >= 70 else "partial" if pct >= 40 else "fail",
