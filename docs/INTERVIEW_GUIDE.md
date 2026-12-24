@@ -213,7 +213,7 @@ Example: 10:00–11:00 and 10:30–11:30 overlap. 10:00–11:00 and 11:00–12:0
 1. The **server** searches first, so the same question starts from the same passages.
 2. The AI's randomness (temperature) is set to 0.
 3. The first checked answer is **saved**. The same question gets the saved answer until the documents change.
-4. Fees, placement and NIRF figures have a **fixed reply** in three languages, because the college's readable documents don't give them. She says so and gives the phone number.
+4. Fees, placement and NIRF figures have a **fixed reply** in three languages, because the college's readable documents don't give them. She says so and gives the phone number. The founding year (1981) is also fixed: the website states it, but "college" is on every page, so search couldn't pick the right one.
 5. Before an answer is shown, the code checks that **every number and date in it is in the passages**. If not, the AI must correct it. If it is still wrong, she says she can't confirm it.
 
 Staff can see and correct saved answers on the page "Mitra's knowledge". Personal questions ("my attendance") are never saved.

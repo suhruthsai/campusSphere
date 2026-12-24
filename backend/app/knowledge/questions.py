@@ -177,6 +177,16 @@ FACTS = [
 ]
 # What the documents don't settle: Mitra gives her fixed reply. (question, topic)
 FIXED_QUESTIONS = [
+    ("When was the college established?", "founded"), ("When was MVSR Engineering College founded?", "founded"),
+    ("In which year was the college started?", "founded"), ("How old is the college?", "founded"),
+    ("Can you tell me the year of establishment of MVSR?", "founded"), ("when did the college start", "founded"),
+    ("कॉलेज की स्थापना कब हुई?", "founded"), ("कॉलेज कब शुरू हुआ?", "founded"),
+    ("కాలేజీ ఎప్పుడు స్థాపించారు?", "founded"), ("కళాశాల ఏ సంవత్సరంలో ప్రారంభమైంది?", "founded"),
+    ("When was the placement cell established?", None), ("When was the IT department started?", None),
+    ("When was the college library established?", None), ("Who founded the college?", None),
+    ("When does the college start?", None), ("When was the Matrusri Education Society founded?", None),
+    ("When did the college become autonomous?", None), ("When did the college start this year?", None),
+    ("కాలేజీ ఎప్పుడు ప్రారంభమవుతుంది?", None), ("कॉलेज कब शुरू होगा?", None),
     ("What is the B.E. tuition fee per year?", "fees"), ("What is the fee structure for B.E. courses?", "fees"), ("బీటెక్ ఫీజు ఎంత?", "fees"),
     ("यहाँ की फीस कितनी है?", "fees"), ("What was the highest package?", "placements"), ("How many students were placed in 2023-24?", "placements"),
     ("ప్లేస్‌మెంట్లలో అత్యధిక ప్యాకేజీ ఎంత?", "placements"), ("What is the college's NIRF ranking?", "nirf"),

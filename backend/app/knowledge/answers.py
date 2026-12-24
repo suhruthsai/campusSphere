@@ -1,7 +1,8 @@
 """
 Steady answers for Mitra's college questions.
 
-  1. Fixed replies: things the college's readable documents don't state (this year's fee, placement and NIRF figures).
+  1. Fixed replies: things the college's readable documents don't state (this year's fee, placement and NIRF figures),
+     and the founding year, which the website states but search can't pick out.
      The reply is always the same, says so honestly, and gives the official page and phone number. Once an admin uploads
      a document on the subject, Mitra answers from that instead.
   2. Saved answers: a question that stands on its own ("Who is the IT HOD?") is answered once from the documents and
@@ -24,7 +25,36 @@ _OTHER_FEES = (r"hostel|mess|exam|supple|revaluation|photo ?copy|transport|bus\b
                r"\bpay\b|\bpaid\b|\bdues?\b|deadline|last date|concession|waiver|paying|payment|online|refund|reimburse|scholar|crt|alumni|library|fine|"
                r"हॉस्टल|छात्रावास|मेस|परीक्षा|एग्जाम|बस|भुगतान|ऑनलाइन|जमा|छात्रवृत्ति|सर्टिफिकेट|वापस|"
                r"హాస్టల్|మెస్|పరీక్ష|ఎగ్జామ్|బస్|బస్సు|చెల్లించ|కట్ట|ఆన్‌లైన్|స్కాలర్|సర్టిఫికెట్|రీఫండ్")
+# "When was the college established?": every word must be one of these, so a department, the library, the society or
+# "when does the college start today?" never gets the college's founding year
+_FOUNDED = re.compile(r"\b(?:established|establishment|founded|founding|inception|estd|set up)\b|\b(?:was|did|year)\b.*\b(?:start|started|begin|began)\b|"
+                      r"\bhow old\b|स्थाप|शुरू हु|స్థాప|ప్రారంభమై|ప్రారంభించారు|మొదలైం")
+_FOUNDED_WORDS = set("""when was is the a in which what year date of how old did do you know tell me please can hi hello hey mitra our your this s
+    mvsr mvsrec maturi venkata subba rao engineering college institute institution campus been has since first
+    established establishment founded founding foundation inception estd set up started start begin began
+    कॉलेज कालेज महाविद्यालय एमवीएसआर इंजीनियरिंग की का को कब किस साल वर्ष सन में यह इस स्थापना स्थापित शुरू हुई हुआ थी था गया किया
+    కాలేజీ కాలేజ్ కళాశాల కాలేజీని కళాశాలను ఎంవీఎస్ఆర్ ఇంజనీరింగ్ ఇంజినీరింగ్ ఈ ఏ ఎప్పుడు సంవత్సరం సంవత్సరంలో స్థాపించారు స్థాపించబడింది స్థాపన
+    జరిగింది ప్రారంభమైంది ప్రారంభించారు మొదలైంది""".split())
+
+
+def _asks_founding_year(q: str) -> bool:
+    words = re.sub(r"[\s?!.,;:।\"'’()\-–—/&]+", " ", unicodedata.normalize("NFC", q)).split()
+    return bool(_FOUNDED.search(q)) and not re.search(r"this year|इस साल|इस वर्ष|ఈ సంవత్సరం", q) and set(words) <= _FOUNDED_WORDS and bool(
+        set(words) & {"college", "institute", "institution", "campus", "mvsr", "mvsrec", "कॉलेज", "कालेज", "महाविद्यालय", "एमवीएसआर",
+                      "కాలేజీ", "కాలేజ్", "కళాశాల", "కాలేజీని", "కళాశాలను", "ఎంవీఎస్ఆర్"})
+
+
 FIXED = {
+    "founded": {                                     # on the website, but its search words are on nearly every page
+        "asks": _asks_founding_year,
+        "covered_by": r"college profile|history of the college",
+        "reply": {
+            "en-IN": "MVSR Engineering College was established in 1981 by the Matrusri Education Society.",
+            "hi-IN": "एमवीएसआर इंजीनियरिंग कॉलेज की स्थापना 1981 में मातृश्री एजुकेशन सोसाइटी ने की थी।",
+            "te-IN": "ఎంవీఎస్ఆర్ ఇంజనీరింగ్ కాలేజీని 1981లో మాతృశ్రీ ఎడ్యుకేషన్ సొసైటీ స్థాపించింది."},
+        "sources": [("College Profile", SITE.format(648)), ("Executive Council", SITE.format(136))],
+        "said": ["was established in 1981 with affiliation to Osmania University", "MVSR Engineering College in 1981"],
+    },
     "fees": {
         "asks": lambda q: re.search(r"\bfees?\b|tuition|फीस|फ़ीस|शुल्क|ఫీజు|ఫీజ", q) and not re.search(_OTHER_FEES, q),
         "covered_by": r"\bfees?\b|tuition",
