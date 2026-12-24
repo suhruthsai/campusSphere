@@ -5,11 +5,13 @@ import * as THREE from 'three';
 import { Layers, X } from 'lucide-react';
 import { useCampusStore } from '../../store/useCampusStore.js';
 import ClassroomInfoPanel from '../timetable/ClassroomInfoPanel.jsx';
-import { mechEeeStats } from './mechEeeRooms.js';
+import { blockStats } from './blockRooms.js';
+import { MECH_EEE } from './mechEeeRooms.js';
+import { CSE } from './cseRooms.js';
 // The room walkthrough is a second large 3D scene; load it only when a room is opened
 const RoomInterior3DModal = lazy(() => import('./RoomInterior3DModal.jsx'));
 const HostelInterior3DModal = lazy(() => import('./HostelInterior3DModal.jsx'));
-const MechEEEBlock3DModal = lazy(() => import('./MechEEEBlock3DModal.jsx'));
+const BlockRooms3DModal = lazy(() => import('./BlockRooms3DModal.jsx'));
 import { classroomsApi, joiningApi, leavingApi, servicesApi, timetableApi } from '../../utils/api.js';
 import { PLACE_NAMES } from '../joining/joiningUi.jsx';
 import { Link } from 'react-router-dom';
@@ -278,36 +280,9 @@ const BUILDINGS = [
   },
   { 
     id: 'cse', name: 'CSE', type: 'Academic', depts: ['Computer Science Engg.', 'CSE (AI & ML)', 'CSE (Data Science)', 'IoT', 'Cyber Security'], x: -50, z: 19.5, w: 34, d: 46, rotY: Math.PI, court: { w: 10, d: 7 }, shape: 'box', color: 0x8b5cf6, gate: { x: -50, z: -6 }, link: { x: -50, z: -20 }, 
-        stats: { 
-      floors: 3, classes: 16, washrooms: 6, staffCabins: 5, labs: 8, 
-      layoutData: [
-        { floor: "Ground Floor", rooms: [
-            {type: 'lab', id: 'LAB-2', label: 'Lab-2'},
-            {type: 'lab', id: 'LAB-3', label: 'WP Lab (Lab-3)'},
-            {type: 'lab', id: 'LAB-4', label: 'OS Lab (Lab-4)'},
-            {type: 'washroom', label: 'Boys Washroom'}, {type: 'washroom', label: 'Girls Washroom'}, 
-            {type: 'cabin', label: 'Teacher Cabin'}, {type: 'cabin', label: 'Teacher Cabin'}, {type: 'hod', label: 'HOD Cabin'}
-          ] 
-        },
-        { floor: "First Floor", rooms: [
-            {type: 'lab', id: 'LAB-6', label: 'MPMC Lab (Lab-6)'},
-            {type: 'washroom', label: 'Boys Washroom'}, {type: 'washroom', label: 'Girls Washroom'}, 
-            {type: 'cabin', label: 'Teacher Cabin'}, {type: 'hod', label: 'HOD Cabin'}
-          ] 
-        },
-        { floor: "Second Floor", rooms: [
-            {type: 'class', id: 'CS-201', label: 'Classroom CS-201'},
-            {type: 'class', id: 'CS-210', label: 'Classroom CS-210'},
-            {type: 'class', id: 'CS-211', label: 'Classroom CS-211'},
-            {type: 'class', id: 'CS-212', label: 'Classroom CS-212'},
-            {type: 'class', id: 'ME-209', label: 'Classroom ME-209'},
-            {type: 'washroom', label: 'Boys Washroom'}, {type: 'washroom', label: 'Girls Washroom'}
-          ] 
-        }
-      ]
-    } 
+        stats: blockStats(CSE),   // 15 classrooms, 15 labs, 3 tutorial rooms: cseRooms.js (college infrastructure list + video) 
   },
-  { id: 'mecheee',  name: 'Mech & EEE',           type: 'Academic',               depts: ['Mechanical Engg.', 'Electrical & Electronics Engg.'], x: -102, z: 18.5, w: 44, d: 50, rotY: Math.PI, court: { w: 13, d: 13 }, shape: 'box',  color: 0xf59e0b, gate: { x: -102, z: -9 }, link: { x: -102, z: -20 }, stats: mechEeeStats() },   // floor-plan cards from mechEeeRooms.js (campus video + college website)
+  { id: 'mecheee',  name: 'Mech & EEE',           type: 'Academic',               depts: ['Mechanical Engg.', 'Electrical & Electronics Engg.'], x: -102, z: 18.5, w: 44, d: 50, rotY: Math.PI, court: { w: 13, d: 13 }, shape: 'box',  color: 0xf59e0b, gate: { x: -102, z: -9 }, link: { x: -102, z: -20 }, stats: blockStats(MECH_EEE) },   // floor-plan cards from mechEeeRooms.js (campus video + college website)
   { 
     id: 'civilit', name: 'Civil & IT Block', type: 'Academic', depts: ['Civil Engineering', 'Information Technology', 'Admin Office', "Principal's Office", 'Accounts'], x: -158, z: 20, w: 46, d: 47, rotY: Math.PI, court: { w: 14, d: 14 }, shape: 'box', color: 0x10b981, gate: { x: -158, z: -6 }, link: { x: -158, z: -20 }, 
     stats: { 
@@ -551,7 +526,7 @@ export default function SuhruthDigitalTwin() {
   const [selectedRoom, setSelectedRoom]         = useState(null);
   const [room3DModal, setRoom3DModal]           = useState(null);
   const [hostelTour, setHostelTour]             = useState(null);   // 'boyshostel' | 'girlshostel' while the hostel 3D view is open
-  const [mechRoomId, setMechRoomId]             = useState(null);   // Mech & EEE in 3D: a room id (from its card), 'PLAN' for the 3D floor plan
+  const [blockView, setBlockView]               = useState(null);   // { block, room } (room null = the 3D floor plan) for Mech & EEE / CSE
   const [room3DModalTime, setRoom3DModalTime]   = useState(null);
   // Pause the campus render loop while the room walkthrough covers it
   const room3DOpenRef = useRef(false);
@@ -5177,9 +5152,9 @@ export default function SuhruthDigitalTwin() {
                     >
                       👀 Floor Plan Layout
                     </button>
-                    {selectedBuilding.id === 'mecheee' && (
+                    {(selectedBuilding.id === 'mecheee' || selectedBuilding.id === 'cse') && (
                       <button
-                        onClick={() => setMechRoomId('PLAN')}
+                        onClick={() => setBlockView({ block: selectedBuilding.id, room: null })}
                         className="w-full rounded-md bg-[#00E5FF]/10 border border-[#00E5FF]/40 py-1.5 text-xs font-bold text-[#7fe8f5] transition hover:bg-[#00E5FF]/20 flex items-center justify-center gap-2"
                       >
                         🧭 3D Floor Plan · around the courtyard
@@ -5222,7 +5197,7 @@ export default function SuhruthDigitalTwin() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm pointer-events-auto">
           <div className="w-full max-w-4xl bg-[#141a22] rounded-2xl border border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-6 py-4">
               <div>
                 <h2 className="text-xl font-bold text-white flex items-center gap-2">
                   <Layers className="h-5 w-5 text-[#00E5FF]" />
@@ -5236,7 +5211,7 @@ export default function SuhruthDigitalTwin() {
             </div>
 
             {/* Floor Tabs */}
-            <div className="flex border-b border-white/10 px-6 pt-4 gap-4 overflow-x-auto">
+            <div className="flex shrink-0 border-b border-white/10 px-6 pt-4 gap-4 overflow-x-auto">
               {selectedBuilding?.stats?.layoutData.map((floorObj, idx) => (
                 <button
                   key={idx}
@@ -5253,7 +5228,7 @@ export default function SuhruthDigitalTwin() {
             </div>
 
             {/* Grid Layout Area */}
-            <div className="flex-1 overflow-auto p-6 bg-[#0f141a]">
+            <div className="min-h-0 flex-1 overflow-auto p-6 bg-[#0f141a]">
               {(() => {
                 const floorData = selectedBuilding?.stats?.layoutData[visualizerFloor];
                 if (!floorData || !floorData.rooms) return <div className="text-slate-400 text-center py-10">No layout data available for this floor.</div>;
@@ -5303,7 +5278,7 @@ export default function SuhruthDigitalTwin() {
                           className={`${colSpan} flex flex-col justify-between p-3.5 rounded-xl border ${bgColor} ${borderColor} shadow-inner min-h-[110px] transition-all hover:border-cyan-400 group relative`}
                         >
                           <div 
-                            onClick={() => (room.mechRoom ? setMechRoomId(room.mechRoom) : setSelectedRoom({ ...room, floor: floorData.floor }))}
+                            onClick={() => (room.blockRoom ? setBlockView(room.blockRoom) : setSelectedRoom({ ...room, floor: floorData.floor }))}
                             className="cursor-pointer flex flex-col items-center flex-1"
                           >
                             <span className="text-2xl mb-1.5">{icon}</span>
@@ -5311,7 +5286,7 @@ export default function SuhruthDigitalTwin() {
                           </div>
 
                           <div className="mt-2.5 pt-2 border-t border-white/10 flex gap-1.5">
-                            {!isNonTimetableCard && !room.mechRoom && (
+                            {!isNonTimetableCard && !room.blockRoom && (
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -5327,7 +5302,7 @@ export default function SuhruthDigitalTwin() {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (room.mechRoom) setMechRoomId(room.mechRoom);
+                                if (room.blockRoom) setBlockView(room.blockRoom);
                                 else setRoom3DModal({ ...room, floor: floorData.floor, id: room.id || room.label });
                               }}
                               className="flex-1 rounded bg-cyan-500/30 hover:bg-cyan-500/50 border border-cyan-400 text-[10px] font-mono font-bold text-cyan-200 py-1 transition text-center shadow-sm"
@@ -5344,7 +5319,7 @@ export default function SuhruthDigitalTwin() {
             </div>
             
             {/* Legend footer */}
-            <div className="bg-[#141a22] border-t border-white/10 px-6 py-3 flex gap-4 text-xs font-mono text-slate-400 justify-center flex-wrap">
+            <div className="shrink-0 bg-[#141a22] border-t border-white/10 px-6 py-3 flex gap-4 text-xs font-mono text-slate-400 justify-center flex-wrap">
               <span className="flex items-center gap-1"><div className="w-3 h-3 rounded bg-blue-900/30 border border-blue-500/50"></div> Classroom</span>
               <span className="flex items-center gap-1"><div className="w-3 h-3 rounded bg-emerald-900/30 border border-emerald-500/50"></div> Laboratory</span>
               <span className="flex items-center gap-1"><div className="w-3 h-3 rounded bg-amber-900/30 border border-amber-500/50"></div> Cabin</span>
@@ -5378,10 +5353,10 @@ export default function SuhruthDigitalTwin() {
         document.body
       )}
 
-      {/* ── Mech & EEE Block: a room from the floor-plan layout, in 3D ──────────────────── */}
-      {mechRoomId && createPortal(
+      {/* ── Mech & EEE / CSE: a room from the floor-plan layout, or the 3D floor plan ───── */}
+      {blockView && createPortal(
         <Suspense fallback={null}>
-          <MechEEEBlock3DModal roomId={mechRoomId === 'PLAN' ? null : mechRoomId} onClose={() => setMechRoomId(null)} />
+          <BlockRooms3DModal blockId={blockView.block} roomId={blockView.room} onClose={() => setBlockView(null)} />
         </Suspense>,
         document.body
       )}

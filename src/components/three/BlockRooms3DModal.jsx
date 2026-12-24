@@ -1,15 +1,16 @@
-// MechEEEBlock3DModal — the Mech & EEE Block in 3D. Two ways in: a room card's "3D View" in the twin's Floor Plan
-// Layout opens that room; the "3D floor plan" button opens a floor-by-floor plan around the courtyard where every
-// room can be clicked to go inside.
-// Sources: MVSR's campus video (youtube.com/watch?v=8ClKorz_6jg, 12:50–17:45: the block, its signs, labs,
-// classrooms, offices and cabins) and the college website's Mechanical and EEE laboratory pages (lab names,
-// areas in m² and equipment). Room codes are used only where the video shows them on a door (MC-4, MEG03B,
-// M-12A); which floor each room is on is approximate.
+// BlockRooms3DModal — an academic block's rooms in 3D (Mech & EEE, CSE). Two ways in: a room card's "3D View" in
+// the twin's Floor Plan Layout opens that room; the "3D Floor Plan" button opens a floor-by-floor plan around the
+// courtyard where every room can be clicked to go inside. Room data and sources live in mechEeeRooms.js and
+// cseRooms.js; each room's facts say where they come from.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { X, ArrowLeft, Layers, Cog, Zap, Building2 } from 'lucide-react';
+import { X, ArrowLeft, Layers, Cog, Zap, Building2, Monitor } from 'lucide-react';
 import { mat, tileTexture, labelSprite, box, cyl, createViewer } from './interiorKit.js';
-import { FLOORS, DEPTS, ROOMS, W } from './mechEeeRooms.js';
+import { FLOORS, SOURCE_LABEL } from './blockRooms.js';
+import { MECH_EEE } from './mechEeeRooms.js';
+import { CSE } from './cseRooms.js';
+
+const BLOCKS = { mecheee: MECH_EEE, cse: CSE };
 
 const roomSize = (area) => {
   const w = Math.min(26, Math.max(6, Math.sqrt(area * 1.45)));
@@ -19,7 +20,7 @@ const roomSize = (area) => {
 // ── Palette ───────────────────────────────────────────────────────────────────
 function palette(dept) {
   return {
-    wall: mat(dept === 'eee' ? 0xd9e7f2 : 0xefeadf, { roughness: 0.95 }),
+    wall: mat(dept === 'eee' ? 0xd9e7f2 : dept === 'cse' ? 0xf1f3f6 : 0xefeadf, { roughness: 0.95 }),
     floor: mat(0xffffff, { map: tileTexture('#d8d6cf', '#c2beb3'), roughness: 0.55 }),
     wood: mat(0x6b4426, { roughness: 0.7 }),
     woodLight: mat(0xa77b4f, { roughness: 0.7 }),
@@ -284,8 +285,297 @@ function photoWall(g, P, Wd, D) {
   signLabel(g, 'Department photo wall', -Wd / 2 + 0.3, 3.0, -D / 2 + 3.1, 0.26);
 }
 
+// ── CSE pieces ────────────────────────────────────────────────────────────────
+const LAB_STYLES = {
+  partition: { desk: 0xf2f2ef, panel: 0x2f6fae, chair: 0x4b5563 },   // white desks, blue partitions
+  green: { desk: 0xf2f2ef, panel: 0x9bd13b, chair: 0x374151 },       // lime-green partitions
+  whiteblue: { desk: 0xf7f7f5, panel: null, strip: 0x2f6fae, chair: 0x2c4fa3 },
+  wood: { desk: 0xd6b58a, panel: null, chair: 0x2c4fa3 },             // light-wood desks, blue chairs
+};
+function splitAC(g, P, x, z) {
+  box(g, 0.22, 0.3, 0.95, P.white, x, 2.55, z);
+  box(g, 0.02, 0.04, 0.85, mat(0xd7dade), x - 0.11, 2.45, z);
+}
+
+// ── People: seated students and a standing teacher (simple low-poly figures) ──
+const SHIRTS = [0xf4f4f2, 0x9cc3e6, 0x2b3a67, 0x7a1f2b, 0xe9d48a, 0x5a8f6b, 0xd98fa8, 0x8d99ae, 0xc2703d, 0x3f6fb5];
+const SKINS = [0x8d5a3b, 0xa86f4c, 0x6e4430, 0xb07d5a, 0x93603f];
+const TROUSERS = [0x1f2a44, 0x2d2d2d, 0x4a4f57, 0x3b3328];
+const personMats = new Map();
+const pmat = (hex) => {      // shared per colour within one scene; disposed with the scene
+  if (!personMats.has(hex)) personMats.set(hex, mat(hex, { roughness: 0.85 }));
+  return personMats.get(hex);
+};
+
+/** A student seated on a bench at (x, zSeat), facing the front of the room (-z). `i` varies the look. */
+function seatedStudent(g, x, zSeat, i) {
+  const p = new THREE.Group();
+  const shirt = pmat(SHIRTS[(i * 7) % SHIRTS.length]), skin = pmat(SKINS[(i * 3) % SKINS.length]);
+  const legs = pmat(TROUSERS[(i * 5) % TROUSERS.length]), hair = pmat(0x161210), shoe = pmat(0x222222);
+  const longHair = i % 3 === 1;
+  box(p, 0.32, 0.13, 0.42, legs, 0, 0.55, -0.2);                 // thighs, under the desk
+  box(p, 0.12, 0.46, 0.12, legs, -0.08, 0.25, -0.42); box(p, 0.12, 0.46, 0.12, legs, 0.08, 0.25, -0.42);
+  box(p, 0.12, 0.06, 0.2, shoe, -0.08, 0.03, -0.47); box(p, 0.12, 0.06, 0.2, shoe, 0.08, 0.03, -0.47);
+  const torso = box(p, 0.36, 0.5, 0.22, shirt, 0, 0.86, 0.02); torso.rotation.x = -0.12;   // leaning in a little
+  const arm = (sx) => { const a = box(p, 0.09, 0.09, 0.46, shirt, sx * 0.21, 0.9, -0.17); a.rotation.x = 0.55; };
+  arm(-1); arm(1);
+  box(p, 0.08, 0.05, 0.1, skin, -0.21, 0.79, -0.38); box(p, 0.08, 0.05, 0.1, skin, 0.21, 0.79, -0.38);   // hands on the desk
+  cyl(p, 0.05, 0.05, 0.08, skin, 0, 1.13, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), skin); head.position.set(0, 1.25, -0.01); p.add(head);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.117, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair);
+  cap.position.set(0, 1.27, 0.01); p.add(cap);
+  if (longHair) box(p, 0.22, 0.32, 0.06, hair, 0, 1.05, 0.1);
+  p.position.set(x, 0, zSeat);
+  p.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.add(p);
+}
+
+/** A teacher standing at (x, z), facing the class (+z). */
+function standingTeacher(g, x, z) {
+  const p = new THREE.Group();
+  const shirt = pmat(0xdfe8f5), skin = pmat(SKINS[1]), legs = pmat(0x2d2d2d), hair = pmat(0x161210);
+  box(p, 0.13, 0.82, 0.14, legs, -0.09, 0.41, 0); box(p, 0.13, 0.82, 0.14, legs, 0.09, 0.41, 0);
+  box(p, 0.4, 0.6, 0.24, shirt, 0, 1.13, 0);
+  const la = box(p, 0.1, 0.58, 0.1, shirt, -0.25, 1.12, 0); la.rotation.z = 0.08;
+  const ra = box(p, 0.1, 0.5, 0.1, shirt, 0.27, 1.2, 0.12); ra.rotation.x = -0.9;   // pointing towards the board
+  cyl(p, 0.05, 0.05, 0.08, skin, 0, 1.47, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), skin); head.position.set(0, 1.6, 0); p.add(head);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.127, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hair);
+  cap.position.set(0, 1.62, -0.01); p.add(cap);
+  p.position.set(x, 0, z);
+  p.rotation.y = Math.PI;                // face the class
+  p.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.add(p);
+}
+
+// ── CSE ground-floor labs, modelled on the campus video (18:40–19:35) ────────
+// Seen from inside at eye level, the way the video shows them. The front of the lab is the back wall (-z).
+const CSE_LAB_LOOKS = {
+  // CSG02A: white desks with low aqua partitions, black office chairs, two roll-down screens, white false ceiling
+  aqua: { top: 0xf4f5f3, base: 0xe6e9ec, part: 0x7cc9d6, partKind: 'panels', chair: 0x1c1f24, ceiling: 'plain', screens: 2, boards: 0 },
+  // long benches with pale lime-green tops on white bases, grey chairs, two screens, charts on the side wall
+  green: { top: 0xc8d88f, base: 0xf1f2ef, part: null, partKind: 'none', chair: 0x3c424a, ceiling: 'plain', screens: 2, boards: 0, charts: true },
+  // beige wood-laminate desks with raised front panels, padded royal-blue chairs, ceiling fans, grilled windows with blinds
+  woodrows: { top: 0xd9bb8e, base: 0xcaa878, part: 0xcfae80, partKind: 'front', chair: 0x2638a8, ceiling: 'grid', fans: true, screens: 0, boards: 1, blinds: true, rack: true },
+  // white workstations with tall white partition columns, grey chairs, dark-wood coffered ceiling, projector, three slate boards
+  pods: { top: 0xf6f6f4, base: 0xeceef1, part: 0xf2f3f5, partKind: 'columns', chair: 0x6b7280, ceiling: 'coffers', screens: 0, boards: 3, projector: true },
+};
+const CEIL_H = 3.4;
+
+function officeChair(g, x, z, color) {
+  const c = new THREE.Group();
+  const seatM = mat(color, { roughness: 0.75 }), dark = mat(0x1a1a1a, { roughness: 0.5, metalness: 0.4 });
+  for (let i = 0; i < 5; i++) { const leg = box(c, 0.04, 0.03, 0.3, dark, 0, 0.05, 0); leg.geometry.translate(0, 0, 0.15); leg.rotation.y = (i / 5) * Math.PI * 2; }
+  cyl(c, 0.025, 0.025, 0.36, dark, 0, 0.25, 0);
+  box(c, 0.48, 0.08, 0.46, seatM, 0, 0.47, 0);
+  box(c, 0.44, 0.52, 0.06, seatM, 0, 0.82, 0.23);
+  c.position.set(x, 0, z);            // back at +z: the student faces the desk (-z)
+  g.add(c);
+}
+
+function wideMonitor(g, x, z) {
+  const m = new THREE.Group(), black = mat(0x111214, { roughness: 0.4 });
+  box(m, 0.6, 0.36, 0.035, black, 0, 1.1, 0);
+  const sc = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.32, 0.005), new THREE.MeshBasicMaterial({ color: 0x23324a }));
+  sc.position.set(0, 1.1, 0.02); m.add(sc);
+  box(m, 0.05, 0.16, 0.05, black, 0, 0.86, -0.02);
+  box(m, 0.22, 0.015, 0.16, black, 0, 0.78, 0);
+  box(m, 0.44, 0.02, 0.14, mat(0x202225), 0, 0.775, 0.3);   // keyboard
+  m.position.set(x, 0, z);
+  g.add(m);
+}
+
+function labCeiling(g, P, Wd, D, look) {
+  const white = mat(0xf7f7f5, { roughness: 0.9 });
+  const light = new THREE.MeshBasicMaterial({ color: 0xfdfcf3 });
+  const ceil = box(g, Wd, 0.08, D, look.ceiling === 'grid' ? mat(0xffffff, { map: tileTexture('#f4f4f2', '#d9d9d4', 6), roughness: 0.9 }) : white, 0, CEIL_H, 0);
+  ceil.castShadow = false; ceil.receiveShadow = false;
+  if (ceil.material.map) ceil.material.map.repeat.set(Wd / 1.2, D / 1.2);
+  // Grey bulkhead round the edge (the white false ceilings in the video have one)
+  const bulk = mat(0xd5d8dc);
+  [[Wd, 0.3, 0.5, 0, -D / 2 + 0.25], [Wd, 0.3, 0.5, 0, D / 2 - 0.25]].forEach(([w, h, d, x, z]) => { const b = box(g, w, h, d, bulk, x, CEIL_H - 0.15, z); b.castShadow = false; });
+  if (look.ceiling === 'coffers') {
+    const wood = mat(0x4a2c1a, { roughness: 0.6 });
+    for (let x = -Wd / 2 + 2.4; x < Wd / 2 - 1.5; x += 3.6) for (let z = -D / 2 + 2; z < D / 2 - 1.5; z += 2.8) {
+      const p = box(g, 2.6, 0.06, 1.6, wood, x, CEIL_H - 0.08, z); p.castShadow = false;
+    }
+  }
+  // Recessed panel lights
+  for (let x = -Wd / 2 + 1.6; x < Wd / 2 - 0.8; x += look.ceiling === 'coffers' ? 3.6 : 2.6) for (let z = -D / 2 + 1.4; z < D / 2 - 0.8; z += 2.4) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(look.ceiling === 'coffers' ? 0.9 : 0.6, 0.02, 0.6), light);
+    l.position.set(look.ceiling === 'coffers' ? x + 1.8 : x, CEIL_H - 0.05, z + (look.ceiling === 'coffers' ? 1.2 : 0)); g.add(l);
+  }
+  if (look.fans) {
+    const dark = mat(0x2a2522, { roughness: 0.5 });
+    for (let x = -Wd / 4; x <= Wd / 4 + 0.1; x += Wd / 2) for (let z = -D / 4; z <= D / 4 + 0.1; z += D / 2) {
+      cyl(g, 0.02, 0.02, 0.45, dark, x, CEIL_H - 0.25, z);
+      cyl(g, 0.12, 0.12, 0.1, dark, x, CEIL_H - 0.5, z);
+      for (let i = 0; i < 3; i++) { const b = box(g, 0.6, 0.012, 0.11, dark, x, CEIL_H - 0.52, z); b.geometry.translate(0.35, 0, 0); b.rotation.y = (i / 3) * Math.PI * 2; }
+    }
+  }
+  if (look.projector) {
+    cyl(g, 0.025, 0.025, 0.5, mat(0xdddddd), 0, CEIL_H - 0.3, -D / 2 + 3.6);
+    box(g, 0.38, 0.14, 0.32, mat(0xf2f2f2), 0, CEIL_H - 0.6, -D / 2 + 3.6);
+  }
+  // Interior light under the ceiling (the ceiling itself casts no shadow)
+  // Bright, even office light like the video's labs
+  g.add(new THREE.AmbientLight(0xffffff, 0.75));
+  [[-Wd / 4, -D / 4], [Wd / 4, -D / 4], [-Wd / 4, D / 4], [Wd / 4, D / 4]].forEach(([x, z]) => { const pl = new THREE.PointLight(0xfff8ee, 1.1, Wd * 1.1); pl.position.set(x, CEIL_H - 0.4, z); g.add(pl); });
+}
+
+function labFrontWall(g, P, Wd, D, look) {
+  const z = -D / 2 + 0.03;
+  // Split air-conditioners high on the front wall
+  [-Wd / 3, Wd / 3].forEach((x) => { box(g, 1.0, 0.32, 0.24, P.white, x, CEIL_H - 0.75, z + 0.12); box(g, 0.9, 0.03, 0.02, mat(0xcfd3d8), x, CEIL_H - 0.88, z + 0.25); });
+  // Roll-down projection screens
+  for (let i = 0; i < look.screens; i++) {
+    const x = look.screens === 1 ? 0 : (i ? 1 : -1) * Wd / 4;
+    box(g, 2.3, 0.12, 0.14, mat(0x2b2b2b), x, CEIL_H - 1.15, z + 0.08);
+    box(g, 2.1, 1.45, 0.02, mat(0xfbfbfb, { roughness: 0.95 }), x, CEIL_H - 1.95, z + 0.06);
+  }
+  // Slate-grey boards
+  for (let i = 0; i < look.boards; i++) {
+    const x = look.boards === 1 ? 0 : (i - (look.boards - 1) / 2) * (Wd / look.boards);
+    box(g, 2.2, 1.3, 0.04, mat(0x5b6670, { roughness: 0.7 }), x, 1.75, z + 0.03);
+  }
+  // Instructor's desk in the front-left corner
+  box(g, 1.4, 0.05, 0.7, P.wood, -Wd / 2 + 1.2, 0.76, -D / 2 + 1.1);
+  box(g, 1.3, 0.7, 0.05, P.wood, -Wd / 2 + 1.2, 0.38, -D / 2 + 0.8);
+  wideMonitor(g, -Wd / 2 + 1.2, -D / 2 + 1.0);
+  officeChair(g, -Wd / 2 + 1.2, -D / 2 + 1.7, 0x1c1f24);
+}
+
+function labSideWalls(g, P, Wd, D, look, room) {
+  // Door with a glass panel near the back of the left wall, the lab's sign above it and a biometric reader beside it
+  const dz = D / 2 - 1.2;
+  box(g, 0.06, 2.2, 1.0, P.wood, -Wd / 2 + 0.04, 1.1, dz);
+  box(g, 0.07, 1.0, 0.5, P.glass, -Wd / 2 + 0.05, 1.45, dz);
+  if (room.code) signLabel(g, `${room.code} LABORATORY`, -Wd / 2 + 0.2, 2.55, dz, 0.24);
+  box(g, 0.05, 0.22, 0.16, mat(0x111111), -Wd / 2 + 0.04, 1.35, dz - 0.9);
+  const scr = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.07, 0.09), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+  scr.position.set(-Wd / 2 + 0.07, 1.39, dz - 0.9); g.add(scr);
+  // Right wall: grilled windows with white blinds, or charts, or plain
+  if (look.blinds) {
+    for (let i = 0; i < 3; i++) {
+      const z = -D / 2 + 1.8 + i * ((D - 3) / 2);
+      box(g, 0.02, 1.4, 1.7, P.sky, Wd / 2 - 0.01, 1.8, z);
+      for (let k = 0; k < 9; k++) box(g, 0.03, 1.4, 0.06, mat(0xf4f4f1), Wd / 2 - 0.05, 1.8, z - 0.8 + k * 0.2);
+    }
+  }
+  if (look.charts) {
+    for (let i = 0; i < 4; i++) {
+      box(g, 0.02, 1.2, 0.9, mat(0xfafafa), Wd / 2 - 0.02, 1.9, -D / 2 + 1.5 + i * 1.3);
+      for (let k = 0; k < 6; k++) box(g, 0.01, 0.03, 0.7, mat(0x6b7a99), Wd / 2 - 0.035, 2.3 - k * 0.15, -D / 2 + 1.5 + i * 1.3);
+    }
+  }
+  if (look.rack) box(g, 0.35, 0.5, 0.6, mat(0x9aa0a6, { metalness: 0.4 }), -Wd / 2 + 0.2, 2.3, -D / 2 + 2.6);
+}
+
+function cseLab(g, P, Wd, D, room) {
+  const look = CSE_LAB_LOOKS[room.style] || CSE_LAB_LOOKS.aqua;
+  const topM = mat(look.top, { roughness: 0.5 }), baseM = mat(look.base, { roughness: 0.6 });
+  const partM = look.part ? mat(look.part, { roughness: 0.6 }) : null;
+  const seatW = 0.85, rowPitch = 1.5, frontGap = 2.6, center = 1.2, side = 0.8;
+  const perBlock = Math.max(2, Math.floor((Wd - 2 * side - center) / 2 / seatW));
+  const perRow = perBlock * 2;
+  const maxRows = Math.max(1, Math.floor((D - frontGap - 0.9) / rowPitch));
+  const rows = Math.min(maxRows, Math.ceil(room.systems / perRow));
+  let left = room.systems;
+  for (let r = 0; r < rows && left > 0; r++) {
+    const z = -D / 2 + frontGap + 0.4 + r * rowPitch;
+    [-1, 1].forEach((sgn) => {
+      const n = Math.min(perBlock, left);
+      if (n <= 0) return;
+      left -= n;
+      const span = perBlock * seatW, cx = sgn * (center / 2 + span / 2);
+      box(g, span, 0.04, 0.7, topM, cx, 0.75, z);                       // desk top
+      box(g, span, 0.72, 0.03, baseM, cx, 0.37, z - 0.33);              // modesty panel (front)
+      box(g, 0.04, 0.72, 0.66, baseM, cx - span / 2, 0.37, z); box(g, 0.04, 0.72, 0.66, baseM, cx + span / 2, 0.37, z);
+      if (look.partKind === 'panels') box(g, span, 0.4, 0.03, partM, cx, 0.97, z - 0.33);
+      if (look.partKind === 'front') box(g, span, 0.32, 0.04, partM, cx, 0.93, z - 0.33);
+      const x0 = cx - span / 2 + seatW / 2;
+      for (let c = 0; c < perBlock; c++) {
+        const x = x0 + c * seatW;
+        if (look.partKind === 'panels' && c > 0) box(g, 0.03, 0.42, 0.66, partM, x - seatW / 2, 0.98, z);
+        if (look.partKind === 'columns' && c % 2 === 1) box(g, 0.2, 0.62, 0.62, partM, x + seatW / 2, 1.08, z - 0.02);
+        if (c >= n) continue;                                            // empty seat at the end of the last row
+        wideMonitor(g, x, z - 0.12);
+        officeChair(g, x, z + 0.62, look.chair);
+      }
+    });
+  }
+  labCeiling(g, P, Wd, D, look);
+  labFrontWall(g, P, Wd, D, look);
+  labSideWalls(g, P, Wd, D, look, room);
+}
+
 // ── Room interiors ────────────────────────────────────────────────────────────
 const INTERIORS = {
+  cselab: cseLab,
+  complab(g, P, Wd, D, room) {
+    const st = LAB_STYLES[room.style] || LAB_STYLES.whiteblue;
+    const deskM = mat(st.desk, { roughness: 0.5 }), chairM = mat(st.chair, { roughness: 0.7 });
+    const panelM = st.panel ? mat(st.panel, { roughness: 0.6 }) : null, stripM = st.strip ? mat(st.strip) : null;
+    const perRow = Math.max(4, Math.floor((Wd - 2.4) / 0.95));
+    const maxRows = Math.max(1, Math.floor((D - 2.6) / 1.45));
+    const rows = Math.min(maxRows, Math.ceil(Math.max(1, room.systems) / perRow));
+    let left = Math.max(1, room.systems);
+    for (let r = 0; r < rows; r++) {
+      const z = -D / 2 + 2.3 + r * 1.45, n = Math.min(perRow, left); left -= n;
+      const span = n * 0.95, x0 = -span / 2 + 0.475;
+      box(g, span, 0.05, 0.7, deskM, 0, 0.75, z);
+      box(g, span, 0.7, 0.04, stripM || deskM, 0, 0.38, z + 0.33);
+      for (let c = 0; c < n; c++) {
+        const x = x0 + c * 0.95;
+        if (panelM && c > 0) box(g, 0.03, 0.45, 0.7, panelM, x - 0.475, 1.0, z);
+        monitor(g, P, x, z - 0.12);
+        chair(g, P, x, z + 0.62, Math.PI, chairM);
+      }
+      if (panelM) box(g, span, 0.45, 0.03, panelM, 0, 1.0, z - 0.34);
+    }
+    desk(g, P, -Wd / 2 + 1.6, -D / 2 + 0.9, 1.4, 0.7, P.wood); monitor(g, P, -Wd / 2 + 1.6, -D / 2 + 0.8);
+    box(g, 2.8, 1.6, 0.04, P.white, 0.6, 1.9, -D / 2 + 0.04);
+    for (let z = -D / 2 + 2; z < D / 2 - 1; z += 4) splitAC(g, P, Wd / 2 - 0.12, z);
+    signLabel(g, `${room.code || room.name.split(' · ')[0]} · ${room.systems} systems`, 0, 2.9, -D / 2 + 0.3, 0.3);
+    rightWindows(g, P, Wd, D, 2);
+  },
+  server(g, P, Wd, D) {
+    const rack = mat(0x15181c, { roughness: 0.4, metalness: 0.5 });
+    for (let i = 0; i < 6; i++) {
+      const x = -Wd / 2 + 1 + i * 0.8;
+      box(g, 0.6, 2.0, 0.9, rack, x, 1.0, -D / 2 + 0.6);
+      for (let k = 0; k < 6; k++) { const led = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.01), P.screenGreen); led.position.set(x - 0.2, 0.4 + k * 0.28, -D / 2 + 1.06); g.add(led); }
+    }
+    signLabel(g, 'Servers: HP, IBM AIX, Sun Solaris', -Wd / 2 + 3, 2.5, -D / 2 + 0.6, 0.28);
+    desk(g, P, Wd / 2 - 1.6, -D / 2 + 1.2, 1.6, 0.7, P.wood); monitor(g, P, Wd / 2 - 1.8, -D / 2 + 1.1); monitor(g, P, Wd / 2 - 1.2, -D / 2 + 1.1);
+    signLabel(g, 'Dell workstation', Wd / 2 - 1.6, 1.8, -D / 2 + 1.2, 0.24);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < Math.floor((Wd - 2) / 1.0); c++) {
+      const x = -Wd / 2 + 1.2 + c * 1.0, z = -D / 2 + 3 + r * 1.5;
+      desk(g, P, x, z, 0.9, 0.6); monitor(g, P, x, z - 0.1); chair(g, P, x, z + 0.55, Math.PI, P.dark);
+    }
+    splitAC(g, P, Wd / 2 - 0.12, 0);
+  },
+  tutorial(g, P, Wd, D) {
+    box(g, 2.6, 0.05, 1.1, P.laminate, 0, 0.75, 0.2); box(g, 2.4, 0.7, 0.06, P.steelGrey, 0, 0.38, 0.2);
+    for (let i = 0; i < 4; i++) { chair(g, P, -0.95 + i * 0.63, -0.65, 0, P.chairBlue); chair(g, P, -0.95 + i * 0.63, 1.05, Math.PI, P.chairBlue); }
+    backBoard(g, P, D, 0, 2.6);
+    rightWindows(g, P, Wd, D, 1);
+  },
+  hod(g, P, Wd, D, room) {
+    box(g, 1.8, 0.06, 0.9, P.wood, 0, 0.76, -0.4); box(g, 1.7, 0.7, 0.06, P.wood, 0, 0.38, -0.8);
+    monitor(g, P, 0.4, -0.55); chair(g, P, 0, -1.2, 0, P.dark);
+    chair(g, P, -0.45, 0.5, Math.PI, P.chairRed); chair(g, P, 0.45, 0.5, Math.PI, P.chairRed);
+    cabinet(g, P, -Wd / 2 + 0.6, -D / 2 + 0.3, 0.9, 1.9, 0.45, P.steelGrey);
+    box(g, 0.06, 2.0, 1.6, P.curtain, Wd / 2 - 0.1, 1.2, 0);
+    signLabel(g, room.code ? `${room.code} · ${room.name}` : room.name, 0, 2.5, -D / 2 + 0.3, 0.26);
+  },
+  meeting(g, P, Wd, D) {
+    const red = mat(0x8e1b1b, { roughness: 0.8 });
+    box(g, 3.0, 0.06, 1.2, red, 0, 0.76, 0); box(g, 2.8, 0.7, 0.08, P.steelGrey, 0, 0.38, 0);
+    for (let i = 0; i < 4; i++) { chair(g, P, -1.1 + i * 0.73, -0.9, 0, P.chairRed); chair(g, P, -1.1 + i * 0.73, 0.9, Math.PI, P.chairRed); }
+    box(g, 2.4, 1.2, 0.05, mat(0x7a1f1f), 0, 1.6, -D / 2 + 0.04); signLabel(g, 'Notice board', 0, 2.4, -D / 2 + 0.2, 0.24);
+    rightWindows(g, P, Wd, D, 1);
+  },
   office(g, P, Wd, D, room) {
     meetingTable(g, P, 0.3, 0.2, Math.min(4, Wd - 3));
     for (let i = 0; i < Math.floor((Wd - 1) / 1.0); i++) cabinet(g, P, -Wd / 2 + 0.7 + i * 1.0, -D / 2 + 0.3, 0.9, 1.9, 0.45, i % 2 ? P.steelGrey : P.woodLight);
@@ -427,11 +717,27 @@ const INTERIORS = {
       box(g, 1.5, 0.05, 0.45, P.deskRed, x, 0.76, z);
       box(g, 1.5, 0.7, 0.05, P.navy, x, 0.4, z + 0.2);
       box(g, 1.5, 0.05, 0.35, P.navy, x, 0.45, z + 0.55);
+      // Two students to a bench, with the odd empty seat
+      [-0.37, 0.37].forEach((dx, s) => { const i = r * 6 + c * 2 + s; if (i % 7 !== 5) seatedStudent(g, x + dx, z + 0.55, i); });
     }
+    standingTeacher(g, -1.2 + 1.9, -D / 2 + 1.0);   // beside the whiteboard, facing the class
     tubeLights(g, P, Wd, D);
     rightWindows(g, P, Wd, D, 3);
   },
-  seminar(g, P, Wd, D) {
+  seminar(g, P, Wd, D, room) {
+    if (room.flat) {   // CSE seminar hall: flat floor, red chairs, wood-panelled walls
+      const panel = mat(0x8a5a36, { roughness: 0.6 });
+      for (let i = 0; i < Math.floor(D / 1.6); i++) box(g, 0.04, 2.4, 1.2, panel, -Wd / 2 + 0.03, 1.4, -D / 2 + 1 + i * 1.6);
+      box(g, Wd - 2, 0.3, 2.0, P.wood, 0, 0.15, -D / 2 + 1.1);
+      box(g, 4, 2.2, 0.04, P.white, 0, 2.0, -D / 2 + 0.04);
+      box(g, 0.6, 1.1, 0.5, P.wood, Wd / 2 - 2, 0.85, -D / 2 + 1.3); signLabel(g, 'Stage & podium', Wd / 2 - 2, 1.9, -D / 2 + 1.3, 0.28);
+      for (let z = -D / 2 + 3.2; z < D / 2 - 0.8; z += 1.0) for (let x = -Wd / 2 + 1.2; x < Wd / 2 - 1; x += 0.6) {
+        if (Math.abs(x) < 0.6) continue;   // centre aisle
+        box(g, 0.48, 0.06, 0.45, P.chairRed, x, 0.46, z); box(g, 0.48, 0.55, 0.06, P.chairRed, x, 0.75, z + 0.22);
+      }
+      rightWindows(g, P, Wd, D, 3);
+      return;
+    }
     box(g, Wd - 2, 0.35, 2.2, P.wood, 0, 0.175, -D / 2 + 1.2);
     box(g, 4, 2.2, 0.04, P.white, 0, 2.0, -D / 2 + 0.04);
     box(g, 0.6, 1.1, 0.5, P.wood, Wd / 2 - 2, 0.9, -D / 2 + 1.4); signLabel(g, 'Stage & podium', Wd / 2 - 2, 1.9, -D / 2 + 1.4, 0.28);
@@ -516,20 +822,22 @@ const INTERIORS = {
   },
 };
 
-function buildInterior(g, room) {
+function buildInterior(g, room) {   // room interiors don't depend on the block
+  personMats.clear();               // the previous scene's materials were disposed with it
   const P = palette(room.dept);
   const [Wd, D] = roomSize(room.area);
   labelScale = Math.max(1, Math.max(Wd, D) / 9);
   shell(g, P, Wd, D);
   (INTERIORS[room.kind] || INTERIORS.benches)(g, P, Wd, D, room);
-  return { span: Math.max(Wd, D) };
+  // CSE ground-floor labs have a ceiling and are seen from inside, as in the video
+  return { span: Math.max(Wd, D), inside: room.kind === 'cselab' ? { Wd, D } : null };
 }
 
 // ── 3D block plan: one floor's rooms laid around the courtyard ───────────────
 const BLOCK = { W: 64, D: 54, wing: 12, corridor: 3 };
 
-function layoutFloor(floor) {
-  const rooms = ROOMS.filter((r) => r.floor === floor);
+function layoutFloor(block, floor) {
+  const rooms = block.rooms.filter((r) => r.floor === floor);
   const { W: BW, D: BD, wing } = BLOCK;
   // Four wings walked clockwise from the front-left corner: front (+z), right (+x), back (-z), left (-x)
   const segs = [
@@ -553,7 +861,7 @@ function layoutFloor(floor) {
   return out;
 }
 
-function buildPlan(g, floor, pickables) {
+function buildPlan(g, block, floor, pickables) {
   const { W: BW, D: BD, wing, corridor } = BLOCK;
   const slab = mat(0x2a3139), corridorMat = mat(0x8c8f93), court = mat(0x4f7d4a);
   const iw = BW - wing * 2, id = BD - wing * 2;
@@ -587,8 +895,8 @@ function buildPlan(g, floor, pickables) {
 
   // Rooms: coloured by department, with low walls and a label; click to go inside
   const wallM = mat(0xe6e0d2);
-  layoutFloor(floor).forEach(({ room, x, z, w, d }) => {
-    const base = new THREE.Color(DEPTS[room.dept].hex);
+  layoutFloor(block, floor).forEach(({ room, x, z, w, d }) => {
+    const base = new THREE.Color(block.depts[room.dept].hex);
     const tile = mat(base.clone().lerp(new THREE.Color(0x1f2937), 0.25).getHex(), { roughness: 0.6 });
     const m = box(g, w, 0.2, d, tile, x, 0.1, z);
     m.userData.roomId = room.id;
@@ -603,13 +911,15 @@ function buildPlan(g, floor, pickables) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 // roomId given: opened from a floor-plan card (back closes); no roomId: the 3D floor plan (back returns to it).
-export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onClose }) {
+export default function BlockRooms3DModal({ blockId = 'mecheee', roomId: initialRoomId = null, onClose }) {
+  const block = BLOCKS[blockId] || MECH_EEE;
+  const ROOMS = block.rooms, DEPTS = block.depts;
   const mountRef = useRef(null);
   const fromCard = Boolean(initialRoomId);
   const [roomId, setRoomId] = useState(initialRoomId);
   const room = ROOMS.find((r) => r.id === roomId) || null;
   const [floor, setFloor] = useState(room ? room.floor : 0);
-  const floorRooms = useMemo(() => ROOMS.filter((r) => r.floor === floor), [floor]);
+  const floorRooms = useMemo(() => ROOMS.filter((r) => r.floor === floor), [ROOMS, floor]);
   const back = () => (fromCard || !room ? onClose?.() : setRoomId(null));
 
   useEffect(() => {
@@ -623,12 +933,19 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
     if (!el) return undefined;
     const g = new THREE.Group();
     const pickables = [];
-    const info = room ? buildInterior(g, room) : buildPlan(g, floor, pickables);
+    const info = room ? buildInterior(g, room) : buildPlan(g, block, floor, pickables);
     const viewer = createViewer(el, room
       ? { span: info.span, target: [0, 0.9, 0], distance: 0.82 }
       : { span: info.span, target: [0, 0, 2], distance: 0.72 });
     viewer.scene.add(g);
     if (!room) viewer.controls.minDistance = 15;
+    if (info.inside) {   // eye level at the back of the lab, looking at the front wall, like the campus video
+      const { Wd, D } = info.inside, c = viewer.controls;
+      viewer.camera.position.set(Wd * 0.3, 1.7, D / 2 - 0.5);
+      c.target.set(-Wd * 0.05, 1.2, -D / 2 + 1);
+      c.minDistance = 0.5; c.maxDistance = Math.max(Wd, D) * 0.95; c.maxPolarAngle = Math.PI * 0.62;
+      c.update();
+    }
 
     // On the plan, a click (not a drag) on a room goes inside it
     let down = null;
@@ -647,10 +964,10 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
     dom.addEventListener('pointerup', onUp);
     dom.style.cursor = room ? 'grab' : 'pointer';
     return () => { dom.removeEventListener('pointerdown', onDown); dom.removeEventListener('pointerup', onUp); viewer.dispose(); };
-  }, [room, floor]);
+  }, [block, room, floor]);
 
-  const title = room ? (room.code ? `${room.code} · ${room.name}` : room.name) : `Mech & EEE Block · ${FLOORS[floor]}`;
-  const hint = room ? `Mech & EEE Block · ${FLOORS[room.floor]} · drag to look around, scroll to zoom` : 'Click a room to go inside · drag to look around';
+  const title = room ? (room.code ? `${room.code} · ${room.name}` : room.name) : `${block.name} · ${FLOORS[floor]}`;
+  const hint = room ? `${block.name} · ${FLOORS[room.floor]} · drag to look around, scroll to zoom` : 'Click a room to go inside · drag to look around';
   return (
     <div className="keep-dark fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-2 sm:p-5" role="dialog" aria-modal="true" aria-label={`${title} in 3D`}>
       <div className="flex h-full max-h-[900px] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0f141b] text-[#e8e6dd] lg:flex-row">
@@ -685,7 +1002,7 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
                   {room.facts.map(([src, f]) => (
                     <li key={f} className="flex gap-2">
                       <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-slate-400" />
-                      <span>{f} <span className="text-[10px] text-slate-500">({src === W ? 'college website' : 'campus video'})</span></span>
+                      <span>{f} <span className="text-[10px] text-slate-500">({SOURCE_LABEL[src]})</span></span>
                     </li>
                   ))}
                 </ul>
@@ -694,8 +1011,8 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
           ) : (
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Academic block</p>
-              <h2 className="mt-1 flex items-center gap-2 text-lg font-bold text-white"><Building2 size={18} /> Mech &amp; EEE Block</h2>
-              <p className="mt-1 text-xs text-slate-300">Mechanical (since 1981; B.E. and M.E. CAD/CAM), EEE (since 1997; B.E.) and Automobile Engineering labs, around a central courtyard.</p>
+              <h2 className="mt-1 flex items-center gap-2 text-lg font-bold text-white"><Building2 size={18} /> {block.name}</h2>
+              <p className="mt-1 text-xs text-slate-300">{block.blurb}</p>
             </div>
           )}
 
@@ -712,7 +1029,7 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
             <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Rooms · {FLOORS[floor]}</p>
             <ul className="space-y-1">
               {floorRooms.map((r) => {
-                const Icon = r.dept === 'eee' ? Zap : r.dept === 'mech' ? Cog : Building2;
+                const Icon = r.dept === 'eee' ? Zap : r.dept === 'mech' ? Cog : r.dept === 'cse' ? Monitor : Building2;
                 const on = r.id === roomId;
                 return (
                   <li key={r.id}>
@@ -732,7 +1049,7 @@ export default function MechEEEBlock3DModal({ roomId: initialRoomId = null, onCl
             {Object.values(DEPTS).map((d) => <span key={d.label} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: d.color }} />{d.label}</span>)}
           </div>
           <p className="mt-auto text-[11px] leading-relaxed text-slate-500">
-            Built from MVSR’s campus video and the college website’s lab pages. Room codes appear only where the video shows them on a door; floor placement and layouts are approximate.
+            {block.note}
           </p>
         </aside>
       </div>

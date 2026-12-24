@@ -1,18 +1,11 @@
-// mechEeeRooms — the rooms of the Mech & EEE Block, used by the twin's "Floor Plan Layout" cards and by the
-// room interiors (MechEEEBlock3DModal). Sources: MVSR's campus video (youtube.com/watch?v=8ClKorz_6jg,
-// 12:50–17:45) and the college website's Mechanical and EEE laboratory pages. Room codes are used only where the
-// video shows them on a door (MC-4, MEG03B, M-12A); which floor each room is on is approximate.
-
-export const FLOORS = ['Ground floor', 'First floor', 'Second floor'];
-export const DEPTS = {
-  mech: { label: 'Mechanical', color: '#F59E0B', hex: 0xf59e0b },
-  eee: { label: 'EEE', color: '#3B82F6', hex: 0x3b82f6 },
-  common: { label: 'Shared', color: '#94A3B8', hex: 0x94a3b8 },
-};
-export const W = 'website', V = 'video';
+// mechEeeRooms — the rooms of the Mech & EEE Block, for the twin's "Floor Plan Layout" cards and the 3D room views
+// (BlockRooms3DModal). Sources: MVSR's campus video (youtube.com/watch?v=8ClKorz_6jg, 12:50–17:45) and the college
+// website's Mechanical and EEE laboratory pages. Room codes are used only where the video shows them on a door
+// (MC-4, MEG03B, M-12A); which floor each room is on is approximate.
+import { W, V } from './blockRooms.js';
 
 // area: m² (from the website where marked; otherwise a size that fits what the video shows)
-export const ROOMS = [
+const ROOMS = [
   // ── Ground floor: offices and the heavy labs ─────────────────────────────
   { id: 'mech-office', name: 'Mechanical Department Office', dept: 'mech', floor: 0, kind: 'office', area: 75,
     facts: [[V, 'Meeting table, file cabinets and the department photo wall']] },
@@ -84,28 +77,15 @@ export const ROOMS = [
   { id: 'wash-g2', name: 'Girls Washroom', dept: 'common', floor: 2, kind: 'washroom', area: 40, facts: [[V, 'White-tiled, with a wood-finish band; basins and cubicles']] },
 ];
 
-// Card type for the twin's floor-plan grid (same types the other blocks use)
-const CARD = { office: 'hod', staffroom: 'cabin', cabins: 'cabin', examcell: 'cabin', commonroom: 'cabin',
-  classroom: 'class', seminar: 'seminar', washroom: 'washroom' };
-
-/** layoutData in the twin's format: one entry per floor, each room a card whose 3D View opens its interior. */
-export function mechEeeLayout() {
-  return ['Ground Floor', 'First Floor', 'Second Floor'].map((floor, i) => ({
-    floor,
-    rooms: ROOMS.filter((r) => r.floor === i).map((r) => ({
-      type: CARD[r.kind] || 'lab',
-      label: r.code ? `${r.name} (${r.code})` : r.name,
-      id: r.code || r.id,
-      mechRoom: r.id,                       // opens this room's interior instead of the classroom walkthrough
-    })),
-  }));
-}
-
-export const mechEeeStats = () => ({
-  floors: 3,
-  classes: ROOMS.filter((r) => r.kind === 'classroom').length,
-  labs: ROOMS.filter((r) => !CARD[r.kind]).length,
-  staffCabins: ROOMS.filter((r) => ['office', 'staffroom', 'cabins', 'examcell'].includes(r.kind)).length,
-  washrooms: ROOMS.filter((r) => r.kind === 'washroom').length,
-  layoutData: mechEeeLayout(),
-});
+export const MECH_EEE = {
+  id: 'mecheee',
+  name: 'Mech & EEE Block',
+  blurb: 'Mechanical (since 1981; B.E. and M.E. CAD/CAM), EEE (since 1997; B.E.) and Automobile Engineering labs, around a central courtyard.',
+  note: 'Built from MVSR’s campus video and the college website’s lab pages. Room codes appear only where the video shows them on a door; floor placement and layouts are approximate.',
+  depts: {
+    mech: { label: 'Mechanical', color: '#F59E0B', hex: 0xf59e0b },
+    eee: { label: 'EEE', color: '#3B82F6', hex: 0x3b82f6 },
+    common: { label: 'Shared', color: '#94A3B8', hex: 0x94a3b8 },
+  },
+  rooms: ROOMS,
+};
