@@ -89,12 +89,22 @@ def best_offers(db: Session, rolls=None) -> dict:
     """roll -> best job offer (LPA) from selections in drives with declared results."""
     q = (db.query(PlacementRegistrationModel.roll_no, PlacementDriveModel.ctc_lpa)
          .join(PlacementDriveModel, PlacementDriveModel.id == PlacementRegistrationModel.drive_id)
-         .filter(PlacementRegistrationModel.status == "selected", PlacementDriveModel.kind == "job"))
+         .filter(PlacementRegistrationModel.status == "selected", PlacementDriveModel.kind == "job",
+                 PlacementDriveModel.results_out.isnot(None)))
     out = {}
     for roll, ctc in q:
         if rolls is None or roll in rolls:
             out[roll] = max(out.get(roll, 0), ctc or 0)
     return out
+
+
+def _shown(reg: Optional[PlacementRegistrationModel], d: PlacementDriveModel) -> tuple:
+    """(status, round) as the student may see it: final results stay private until the Placement Cell declares them."""
+    if not reg:
+        return None, None
+    if not d.results_out and reg.status in ("selected", "not_selected", "absent"):
+        return "registered", None
+    return reg.status, reg.round_reached
 
 
 @router.get("/access", summary="What I can do in Placements")
@@ -118,12 +128,14 @@ def my_placements(db: Session = Depends(get_db), current: dict = Depends(get_cur
     for d in sorted(drives, key=lambda d: d.drive_date, reverse=True):
         reg = mine.get(d.id)
         st = _status(d, now)
+        my_status, my_round = _shown(reg, d)
+        can_apply = not reg or reg.status == "withdrawn"      # someone who withdrew may apply again
         why_not = None
-        if not reg and d.kind == "job" and best and (d.ctc_lpa or 0) < DREAM_FACTOR * best:
+        if can_apply and d.kind == "job" and best and (d.ctc_lpa or 0) < DREAM_FACTOR * best:
             why_not = f"You hold a {best:g} LPA offer: you can apply to drives paying {min_ctc(best):g} LPA or more."
         out.append(_drive_out(d, now, {
-            "my_status": reg.status if reg else None, "my_round": reg.round_reached if reg else None,
-            "can_register": st == "open" and not reg and not why_not,
+            "my_status": my_status, "my_round": my_round,
+            "can_register": st == "open" and can_apply and not why_not and entry.department in (d.departments or []),
             "can_withdraw": st == "open" and bool(reg) and reg.status == "registered",
             "why_not": why_not}))
     offers = [{"company": d["company"], "role": d["role"], "pay": d["pay"], "kind": d["kind"], "date": d["drive_date"]}
@@ -296,7 +308,7 @@ def batch_report(db: Session, department: str, batch: int) -> dict:
     regs = [r for r in db.query(PlacementRegistrationModel).filter(PlacementRegistrationModel.drive_id.in_(list(drives))).all()
             if r.roll_no in rolls]
     jobs = [r for r in regs if drives[r.drive_id].kind == "job"]
-    selected = [r for r in jobs if r.status == "selected"]
+    selected = [r for r in jobs if r.status == "selected" and drives[r.drive_id].results_out]   # declared results only
     per_student = defaultdict(list)
     for r in selected:
         per_student[r.roll_no].append(drives[r.drive_id].ctc_lpa or 0)
@@ -317,14 +329,13 @@ def batch_report(db: Session, department: str, batch: int) -> dict:
     for r in jobs:
         if r.status != "withdrawn":
             companies[r.drive_id]["registered"] += 1
-        if r.status == "selected":
-            companies[r.drive_id]["offers"] += 1
+    for r in selected:
+        companies[r.drive_id]["offers"] += 1
     bands = [("Below 4 LPA", 0, 4), ("4–6 LPA", 4, 6), ("6–10 LPA", 6, 10), ("10 LPA and above", 10, 999)]
     by_month = Counter()
     for r in selected:
-        if drives[r.drive_id].results_out:
-            by_month[drives[r.drive_id].drive_date.strftime("%Y-%m")] += 1
-    interns = [r for r in regs if drives[r.drive_id].kind == "internship" and r.status == "selected"]
+        by_month[drives[r.drive_id].drive_date.strftime("%Y-%m")] += 1
+    interns = [r for r in regs if drives[r.drive_id].kind == "internship" and r.status == "selected" and drives[r.drive_id].results_out]
     return {
         "department": department, "batch": batch, "students": len(rolls), "applied": len(applied),
         "placed": len(per_student), "offers": len(selected),

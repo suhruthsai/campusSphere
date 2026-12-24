@@ -129,9 +129,9 @@ export const utilizationApi = {
 
 // ── AI Assistant (Groq is called server-side; the key never reaches the browser) ─
 export const aiApi = {
-  // messages: [{ role: 'user' | 'assistant', content }], target: null | student persona id
-  chat: (messages, target = null) =>
-    request('/ai/chat', { method: 'POST', body: JSON.stringify({ messages, target }) }),
+  // messages: [{ role: 'user' | 'assistant', content }]
+  chat: (messages) =>
+    request('/ai/chat', { method: 'POST', body: JSON.stringify({ messages }) }),
   /** Mitra's Morning Brief for the signed-in user (built from the timetable and requests, no AI call). */
   brief: () => request('/ai/brief'),
 };
@@ -176,6 +176,9 @@ export const knowledgeApi = {
   remove:    (id)          => request(`/knowledge/documents/${id}`, { method: 'DELETE' }),
   asked:     (unanswered)  => request('/knowledge/asked?' + new URLSearchParams({ unanswered: !!unanswered })),
   questions: ()            => request('/knowledge/questions'),
+  answers:   (q = '')      => request('/knowledge/answers?' + new URLSearchParams(q ? { q } : {})),
+  correct:   (id, reply)   => request(`/knowledge/answers/${id}`, { method: 'PUT', body: JSON.stringify({ reply }) }),
+  forget:    (id)          => request(`/knowledge/answers/${id}`, { method: 'DELETE' }),
   upload: async (file, title, link) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -286,6 +289,7 @@ export const servicesApi = {
   myProfile:     ()            => request('/services/me/profile'),
   saveProfile:   (data)        => request('/services/me/profile', { method: 'PUT', body: JSON.stringify(data) }),
   createRequest: (data)        => post('/services/requests', data),
+  checkRequest:  (data)        => post('/services/requests/check', data),
   myRequests:    ()            => request('/services/requests/mine'),
   getRequest:    (id)          => request(`/services/requests/${id}`),
   cancel:        (id)          => post(`/services/requests/${id}/cancel`),
@@ -293,6 +297,10 @@ export const servicesApi = {
   reject:        (id, remarks) => post(`/services/requests/${id}/reject`, { remarks }),
   inbox:         ()            => request('/services/approvals/inbox'),
   history:       ()            => request('/services/approvals/history'),
+  bulkApprove:   (ids)         => post('/services/approvals/bulk-approve', { ids }),
+  overview:      (search = '') => request('/services/approvals/overview?' + new URLSearchParams(search ? { search } : {})),
+  revoke:        (id, reason)  => post(`/services/requests/${id}/revoke`, { reason }),
+  setAutoIssue:  (enabled)     => request('/services/auto-issue', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   verify:        (code)        => request(`/services/verify/${encodeURIComponent(code)}`),
   // Admin setup
   approverUsers:    ()         => request('/services/admin/approvers'),
@@ -302,6 +310,7 @@ export const servicesApi = {
   students:         (params = {}) => request('/services/admin/students?' + new URLSearchParams(params)),
   setStudentProfile:(userId, data) => request(`/services/admin/students/${userId}/profile`, { method: 'PUT', body: JSON.stringify(data) }),
   allRequests:      (params = {}) => request('/services/admin/requests?' + new URLSearchParams(params)),
+  changeApprover:   (id, userId) => post(`/services/admin/requests/${id}/approver`, { user_id: userId }),
   rollList:         (params = {}) => request('/services/admin/roll-list?' + new URLSearchParams(params)),
   // Exam Cell (Controller of Examinations)
   examQueue:        ()         => request('/services/exam-cell/queue'),

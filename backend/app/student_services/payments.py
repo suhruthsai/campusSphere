@@ -27,6 +27,18 @@ def refresh_exit(db: Session, exit_rec: ExitModel) -> None:
         exit_rec.cleared_at = datetime.utcnow()
 
 
+def _dues_item(db: Session, pay: PaymentModel) -> ClearanceItemModel | None:
+    return db.query(ClearanceItemModel).filter(ClearanceItemModel.id == pay.details.get("clearance_item_id")).first()
+
+
+def dues_changed(db: Session, pay: PaymentModel) -> bool:
+    """True when a dues payment was started for an amount the unit no longer asks for (changed, or already settled)."""
+    if pay.purpose != "no_dues":
+        return False
+    item = _dues_item(db, pay)
+    return not item or item.status != "dues" or item.dues_amount != pay.amount
+
+
 def finish(db: Session, pay: PaymentModel, success: bool) -> None:
     """Complete a created payment (test gateway) and apply what it pays for."""
     if not success:
@@ -44,8 +56,8 @@ def finish(db: Session, pay: PaymentModel, success: bool) -> None:
             req.status = "in_review"
             req.step_since = now
     elif pay.purpose == "no_dues":
-        item = db.query(ClearanceItemModel).filter(ClearanceItemModel.id == pay.details.get("clearance_item_id")).first()
-        if item and item.status == "dues":
+        item = _dues_item(db, pay)
+        if item and item.status == "dues" and pay.amount >= (item.dues_amount or 0):   # never clear an underpaid unit
             item.status = "cleared"
             item.payment_id = pay.id
             item.acted_at = now

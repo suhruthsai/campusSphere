@@ -2,8 +2,10 @@
 # "counter" is the twin building whose service counter issues the document.
 #   V1: bonafide, NOC (students)       V3: leaving documents (final years and alumni)
 
-# The full chain used by the V1 student documents.
-CHAIN = ["mentor", "class_incharge", "ahod", "hod", "principal"]
+# Bonafide and NOC requests are checked automatically first (autoissue.py), which picks one of these routes.
+ROUTES = {"instant": [], "one": ["hod"], "full": ["mentor", "hod", "principal"]}
+AUTO_DOCS = ("bonafide", "noc")
+CHAIN = ROUTES["full"]
 
 ROLE_LABELS = {
     "mentor": "Mentor",
@@ -18,6 +20,8 @@ ROLE_LABELS = {
 
 # Hours an approver has before a request counts as overdue at their desk.
 STEP_SLA_HOURS = 24
+# Hours at one desk after which the department's HOD is told too
+ESCALATE_HOURS = 48
 
 OTHER = "Other"
 COURSE_COMPLETED = "Course completed"
@@ -111,6 +115,9 @@ DOC_TYPES = {
 # NOC purposes that need dates on the certificate
 NOC_DATED_PURPOSES = {"Internship", "Part-time work", "Hackathon / competition"}
 
+# NOC purposes with no time away from class: the HOD alone approves when every check passes
+NOC_ONE_APPROVAL = {"Passport", "Higher studies / entrance exam"}
+
 EXIT_REASONS = [COURSE_COMPLETED, "Discontinued", "Transfer to another institution"]
 
 # No-dues clearance units and where they sit on the twin ("department" = the student's department block)
@@ -166,6 +173,7 @@ def public_catalog(fees: dict | None = None) -> list:
             # Purposes whose certificate states a period (from/to dates become required)
             "dated_purposes": sorted(NOC_DATED_PURPOSES) if key == "noc" else [],
             "chain": [{"role": r, "label": ROLE_LABELS[r]} for r in d["chain"]],
+            "auto_checked": key in AUTO_DOCS,   # the checks decide who approves; "chain" is the longest route
             "fulfilment": d["fulfilment"],
             "needs_exit": d["needs_exit"],
             "completed_only": d["completed_only"],

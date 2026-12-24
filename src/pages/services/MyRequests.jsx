@@ -8,7 +8,7 @@ import ProfileForm from '../../components/services/ProfileForm.jsx';
 import ServiceCounter, { requestPayment } from '../../components/services/ServiceCounter.jsx';
 import { TestCheckout } from '../../components/joining/joiningUi.jsx';
 import {
-  RequestTimeline, StatusBadge, btnGhost, btnPrimary, fmtIst, fmtWaiting, whereNow,
+  AutoChecks, RequestTimeline, StatusBadge, btnGhost, btnPrimary, fmtIst, fmtWaiting, whereNow,
 } from '../../components/services/requestUi.jsx';
 import { leavingApi, servicesApi } from '../../utils/api.js';
 
@@ -68,12 +68,12 @@ export default function MyRequests() {
         <section className="glass rounded-2xl p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-title">My details</h2>
-            {profile?.complete && !editProfile && (
+            {(profile?.complete || profile?.locked) && !editProfile && (
               <button className="text-xs font-semibold text-cyan-300 hover:underline" onClick={() => setEditProfile(true)}>Edit</button>
             )}
           </div>
           {!profile ? <p className="text-sm text-slate-400">Loading…</p>
-            : (!profile.complete || editProfile) ? (
+            : ((!profile.complete && !profile.locked) || editProfile) ? (
               <ProfileForm profile={profile} onSaved={(p) => { setProfile(p); setEditProfile(false); }} />
             ) : (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -81,7 +81,7 @@ export default function MyRequests() {
                   ['Name', profile.name], ['Roll no.', profile.roll_no],
                   ['Course', `${profile.program} (${profile.department})`],
                   ['Year & section', `${['I', 'II', 'III', 'IV'][profile.year - 1]} Year · ${profile.section}`],
-                  ['Parent', profile.parent_name], ['Mentor', profile.mentor_name || 'Not assigned yet'],
+                  ['Parent', profile.parent_name || 'Asked with your first request'], ['Mentor', profile.mentor_name || 'Not assigned yet'],
                 ].map(([k, v]) => (
                   <div key={k}><dt className="text-[11px] uppercase tracking-wider text-slate-500">{k}</dt><dd className="text-slate-200">{v}</dd></div>
                 ))}
@@ -153,6 +153,7 @@ export default function MyRequests() {
                     </div>
                   </div>
                   <RequestTimeline req={r} />
+                  {r.status === 'in_review' && <div className="mt-3"><AutoChecks auto={r.auto} warningsOnly /></div>}
                   <div className="mt-4 flex flex-wrap gap-2">
                     {r.status === 'approved' && (
                       <>

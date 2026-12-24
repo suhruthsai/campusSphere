@@ -25,7 +25,7 @@ export function placeOf(e) {
 
 export default function MyDay({ data, showSection = false }) {
   const { list, dayName } = today(data.entries);
-  const subFor = (e) => data.substitutions_today.find((s) => s.period_number === e.period_number && s.section === e.section);
+  const subFor = (e) => data.substitutions_today.find((s) => s.entry_ids.includes(e.id));
   return (
     <Panel title="Today's classes" icon={CalendarClock} iconColor="#38bdf8" delay={0.15} className="h-full"
       badge={<span className="text-xs font-medium" style={{ color: 'var(--text-3)' }}>{dayName}{data.label ? ` · ${data.label}` : ''}</span>}>

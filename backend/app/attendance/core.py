@@ -8,6 +8,8 @@ Attendance rules and arithmetic.
              picks who takes them, so nobody is marked absent from a class they don't take.
   who marks  the teacher of the period, the substitute on that date, the department's HOD, or an admin. The
              teacher can correct a saved session for `edit_hours` after the class ends; the HOD and admins always.
+  when       from the start of the class, not before. A class that was never marked can be marked until the end of
+             its semester; nobody can add attendance for an earlier semester.
   analysis   present and late count as attended. At or above the target (75%) is safe; between the floor (65%)
              and the target needs condonation; below the floor means detention. "Can miss" and "need to attend"
              are exact: the largest k with a/(n+k) >= r, and the smallest x with (a+x)/(n+x) >= r.
@@ -19,12 +21,13 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from backend.app.core import substitutes as S
 from backend.app.core.campus_time import campus_now
 from backend.app.core.roles import user_roles
 from backend.app.models.attendance import (
     AttendanceGroupModel, AttendanceMarkModel, AttendanceRulesModel, AttendanceSessionModel,
 )
-from backend.app.models.campus import FacultyProfileModel, SubstitutionModel, TimetableEntryModel, UserModel
+from backend.app.models.campus import FacultyProfileModel, TimetableEntryModel, UserModel
 from backend.app.models.services import RosterEntryModel
 
 SPLIT_BATCHES = {"1": 0, "G1": 0, "2": 1, "G2": 1}   # batch -> which half of the class list
@@ -129,19 +132,13 @@ def access(db: Session, current: dict, entry: TimetableEntryModel, day: date) ->
     if _dept(entry.department) in r["hod_departments"]:
         return {"mark": True, "manage": True}
     fac = faculty_profile(db, current)
-    if fac and fac.id == entry.faculty_id:
-        sub = db.query(SubstitutionModel).filter(SubstitutionModel.date == day, SubstitutionModel.status == "active",
-                                                 SubstitutionModel.period_number == entry.period_number,
-                                                 SubstitutionModel.section == entry.section).first()
-        if sub and sub.replacement_faculty_id != fac.id:
-            return {"mark": False, "manage": False, "why": f"{sub.replacement_faculty_name} is taking this class today"}
-        return {"mark": True, "manage": False}
     if fac:
-        sub = db.query(SubstitutionModel).filter(SubstitutionModel.date == day, SubstitutionModel.status == "active",
-                                                 SubstitutionModel.period_number == entry.period_number,
-                                                 SubstitutionModel.section == entry.section,
-                                                 SubstitutionModel.replacement_faculty_id == fac.id).first()
-        if sub:
+        sub = S.substitute_for(S.active_on(db, day), entry)
+        if sub and sub.replacement_faculty_id == fac.id:
+            return {"mark": True, "manage": False}
+        if fac.id == entry.faculty_id:
+            if sub:
+                return {"mark": False, "manage": False, "why": f"{sub.replacement_faculty_name} is taking this class today"}
             return {"mark": True, "manage": False}
     return {"mark": False, "manage": False, "why": "Only the teacher of this class, its substitute, the HOD or an admin can mark it"}
 
@@ -159,12 +156,22 @@ def class_end(entry: TimetableEntryModel, day: date) -> datetime:
     return datetime.combine(day, datetime.min.time()).replace(hour=int(h), minute=int(m))
 
 
-def editable(rules_row: AttendanceRulesModel, acc: dict, entry: TimetableEntryModel, day: date, saved: bool) -> bool:
-    if not acc["mark"]:
-        return False
-    if acc["manage"] or not saved:
-        return True
-    return campus_now() <= class_end(entry, day) + timedelta(hours=rules_row.edit_hours)
+def class_start(entry: TimetableEntryModel, day: date) -> datetime:
+    h, m = (entry.start_time or "00:00").split(":")[:2]
+    return datetime.combine(day, datetime.min.time()).replace(hour=int(h), minute=int(m))
+
+
+def locked_reason(rules_row: AttendanceRulesModel, acc: dict, entry: TimetableEntryModel, day: date, saved: bool) -> Optional[str]:
+    """Why someone who may mark this class can't save it right now, or None if they can."""
+    now = campus_now()
+    if now < class_start(entry, day):
+        return f"This class starts at {entry.start_time}; attendance opens then"
+    if not saved:
+        start = semester(rules_row, now.date())[0]
+        return f"This class is from an earlier semester (this one started on {start:%d %b %Y})" if day < start else None
+    if not acc["manage"] and now > class_end(entry, day) + timedelta(hours=rules_row.edit_hours):
+        return f"Attendance locks {rules_row.edit_hours} hours after class; ask your HOD to correct it"
+    return None
 
 
 # ── Arithmetic ───────────────────────────────────────────────────────────────────

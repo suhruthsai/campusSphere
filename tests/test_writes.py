@@ -40,7 +40,8 @@ s, tt = call("GET", "/timetable/", tok)
 e = tt[0]
 orig_room = e["classroom_id"]
 s, rooms = call("GET", "/classrooms/", tok)
-other = next(r["id"] for r in rooms if r["id"] != orig_room and r["location_type"] == "CLASSROOM")
+taken = {x["classroom_id"] for x in tt if (x["day_of_week"], x["period_number"]) == (e["day_of_week"], e["period_number"])}   # a clash is refused
+other = next(r["id"] for r in rooms if r["id"] not in taken and r["location_type"] == "CLASSROOM")
 s, d = call("PUT", f"/timetable/{e['id']}", tok, {"classroom_id": other})
 check("timetable: move entry to another room", s == 200 and d.get("classroom_id") == other, (s, d))
 s, d = call("PUT", f"/timetable/{e['id']}", tok, {"classroom_id": orig_room})

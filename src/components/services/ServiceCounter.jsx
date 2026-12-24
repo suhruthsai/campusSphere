@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ArrowRight, FileText, Lock, X } from 'lucide-react';
+import { ArrowRight, Download, FileText, Lock, X } from 'lucide-react';
 import { leavingApi, servicesApi } from '../../utils/api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import ProfileForm from './ProfileForm.jsx';
 import { TestCheckout, rupees } from '../joining/joiningUi.jsx';
-import { RequestTimeline, btnGhost, btnPrimary, inputCls, labelCls, whereNow } from './requestUi.jsx';
+import { AutoChecks, RequestTimeline, btnGhost, btnPrimary, inputCls, labelCls, whereNow } from './requestUi.jsx';
 
 export const COUNTER_NAMES = { civilit: 'Admin Office', placement: 'Placement Cell', exam: 'Exam Cell' };
 
@@ -32,6 +32,8 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState(null);
   const [paying, setPaying] = useState(false);
+  const [personal, setPersonal] = useState({ parent_name: '', gender: '' });
+  const [preview, setPreview] = useState(null);   // { auto, steps } or { problem }
 
   useEffect(() => {
     servicesApi.catalog().then(setCatalog).catch((e) => setError(e.message));
@@ -47,6 +49,27 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
   const needsDates = doc?.dated_purposes?.includes(purpose);
   const copies = doc?.per_copy ? Math.max(1, parseInt(details.copies, 10) || 1) : 1;
   const total = doc ? doc.fee * copies : 0;
+
+  // Year, section and roll number come from the roll list; only these two may still be missing, and are asked once
+  const askPersonal = !!profile?.locked && !(profile.parent_name && profile.gender);
+  // Only the fields that are showing are sent
+  const sent = useMemo(() => Object.fromEntries(Object.entries(details).filter(([k, v]) => {
+    const f = doc?.fields.find((x) => x.key === k);
+    return v && (!f || isShown(f, details));
+  })), [details, doc]);
+  // Ask the server who will approve this, once everything required is filled in
+  const answered = !!doc?.auto_checked && !!purpose && (purpose !== 'Other' || !!sent.purpose_details?.trim())
+    && doc.fields.every((f) => (!f.required && !(f.type === 'date' && needsDates)) || !!sent[f.key]?.trim());
+  useEffect(() => {
+    setPreview(null);
+    if (!answered || created) return undefined;
+    let live = true;
+    const t = setTimeout(() => {
+      servicesApi.checkRequest({ doc_type: docId, purpose, details: sent })
+        .then((r) => live && setPreview(r)).catch((e) => live && setPreview({ problem: e.message }));
+    }, 350);
+    return () => { live = false; clearTimeout(t); };
+  }, [answered, created, docId, purpose, sent]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !paying) onClose(); };
@@ -66,12 +89,7 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
     setSubmitting(true);
     setError('');
     try {
-      // Only send the fields that are showing
-      const sent = Object.fromEntries(Object.entries(details).filter(([k]) => {
-        const f = doc.fields.find((x) => x.key === k);
-        return !f || isShown(f, details);
-      }));
-      const req = await servicesApi.createRequest({ doc_type: doc.id, purpose, details: sent });
+      const req = await servicesApi.createRequest({ doc_type: doc.id, purpose, details: sent, ...(askPersonal ? { parent_name: personal.parent_name || null, gender: personal.gender || null } : {}) });
       setCreated(req);
       onCreated?.(req);
     } catch (err) {
@@ -123,13 +141,19 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
             <div className="space-y-4">
               <div className={`rounded-xl border p-4 ${created.status === 'awaiting_payment' ? 'border-amber-400/30 bg-amber-500/10' : 'border-emerald-400/30 bg-emerald-500/10'}`}>
                 <p className={`text-sm font-bold ${created.status === 'awaiting_payment' ? 'text-amber-300' : 'text-emerald-300'}`}>
-                  {created.status === 'awaiting_payment' ? 'Request saved · fee due' : 'Request submitted'}
+                  {created.status === 'awaiting_payment' ? 'Request saved · fee due' : created.status === 'approved' ? 'Your certificate is ready' : 'Request submitted'}
                 </p>
                 <p className="mt-1 text-sm text-slate-200">{created.doc_name} · {created.purpose}</p>
                 <p className="mt-1 font-mono text-xs text-slate-400">Ref. {created.ref_no}</p>
               </div>
               <RequestTimeline req={created} />
-              {created.status === 'awaiting_payment' ? (
+              {created.status !== 'awaiting_payment' && <AutoChecks auto={created.auto} />}
+              {created.status === 'approved' ? (
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => servicesApi.downloadPdf(created.id, created.ref_no).catch((e) => setError(e.message))} className={btnPrimary}><Download size={15} /> Download PDF</button>
+                  <Link to="/services" onClick={onClose} className={btnGhost}>My requests</Link>
+                </div>
+              ) : created.status === 'awaiting_payment' ? (
                 <>
                   <p className="text-sm text-slate-300">
                     Pay <b>{rupees(created.amount)}</b> and the request goes straight to the <b>{created.steps[0]?.label}</b>. Unpaid requests can be withdrawn from My requests.
@@ -153,7 +177,7 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
             </div>
           ) : !profile || !catalog ? (
             <p className="text-sm text-slate-400">Loading…</p>
-          ) : !profile.complete ? (
+          ) : !profile.complete && !askPersonal ? (
             <div>
               <h3 className="mb-2 font-bold text-white">First, your academic details</h3>
               <ProfileForm profile={profile} onSaved={setProfile} />
@@ -248,6 +272,44 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
                     </div>
                   )}
 
+                  {askPersonal && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <p className="text-xs text-slate-400 sm:col-span-2">Asked only once. We remember it for your next certificate.</p>
+                      {!profile.parent_name && (
+                        <div>
+                          <label className={labelCls} htmlFor="svc-parent">Father&apos;s / mother&apos;s name</label>
+                          <input id="svc-parent" className={inputCls} required minLength={2} maxLength={100} value={personal.parent_name}
+                            onChange={(e) => setPersonal((p) => ({ ...p, parent_name: e.target.value }))} />
+                        </div>
+                      )}
+                      {!profile.gender && (
+                        <div>
+                          <label className={labelCls} htmlFor="svc-gender">Gender (for Mr./Ms.)</label>
+                          <select id="svc-gender" className={inputCls} required value={personal.gender} onChange={(e) => setPersonal((p) => ({ ...p, gender: e.target.value }))}>
+                            <option value="">Select</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {doc.auto_checked ? (
+                    <div className="rounded-xl border border-white/10 p-3" aria-live="polite">
+                      <p className={labelCls}>Who approves this</p>
+                      {!preview ? <p className="text-xs text-slate-400">{answered ? 'Checking…' : 'Fill in the details above to see who approves it.'}</p>
+                        : preview.problem ? <p className="text-xs text-amber-300">{preview.problem}</p> : (
+                          <>
+                            <p className="mb-1 text-sm font-semibold text-white">
+                              {preview.steps.length ? preview.steps.map((s) => `${s.label} (${s.approver_name})`).join('  →  ') : 'Nobody. You get the PDF straight away.'}
+                            </p>
+                            <AutoChecks auto={preview.auto} />
+                          </>
+                        )}
+                    </div>
+                  ) : (
                   <div className="rounded-xl border border-white/10 p-3">
                     <p className={labelCls}>Approval chain</p>
                     <p className="text-xs text-slate-300">
@@ -258,6 +320,7 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
                     </p>
                     {doc.chain[0]?.role === 'mentor' && profile.mentor_name && <p className="mt-1 text-xs text-slate-500">Your mentor: {profile.mentor_name}</p>}
                   </div>
+                  )}
 
                   {doc.fee > 0 && (
                     <div className="flex items-center justify-between rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-sm">
@@ -270,7 +333,7 @@ export default function ServiceCounter({ counterId, onClose, onCreated }) {
                   )}
 
                   <button type="submit" className={btnPrimary} disabled={submitting || !purpose}>
-                    {submitting ? 'Submitting…' : doc.fee > 0 ? `Continue to pay ${rupees(total)}` : 'Submit request'}
+                    {submitting ? 'Submitting…' : preview?.auto?.route === 'instant' ? 'Get my certificate' : doc.fee > 0 ? `Continue to pay ${rupees(total)}` : 'Submit request'}
                   </button>
                 </>
               )}

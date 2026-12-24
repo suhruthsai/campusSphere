@@ -38,8 +38,8 @@ export default function VerifyDocument() {
         {result?.valid === false && (
           <div className="mt-6 rounded-2xl border border-rose-400/40 bg-rose-500/10 p-6 text-center">
             <ShieldX className="mx-auto h-10 w-10 text-rose-300" />
-            <p className="mt-2 text-lg font-bold text-rose-200">Not a valid document</p>
-            <p className="mt-1 text-sm text-slate-300">No approved document matches code <span className="font-mono">{code}</span>. It may be mistyped, withdrawn or forged.</p>
+            <p className="mt-2 text-lg font-bold text-rose-200">{result.revoked ? 'Cancelled by the college' : 'Not a valid document'}</p>
+            <p className="mt-1 text-sm text-slate-300">{result.revoked ? 'This certificate was issued and later cancelled. Do not accept it.' : <>No approved document matches code <span className="font-mono">{code}</span>. It may be mistyped, withdrawn or forged.</>}</p>
           </div>
         )}
 
@@ -65,6 +65,7 @@ export default function VerifyDocument() {
             <div className="mt-5 border-t border-white/10 pt-4">
               <p className="mb-2 text-[11px] uppercase tracking-wider text-slate-500">Approved by</p>
               <ul className="space-y-1 text-sm text-slate-200">
+                {result.automatic && <li>✓ Issued automatically after checking the college records</li>}
                 {result.approved_by.map((a) => <li key={a.role}>✓ {a.role} — {a.name}</li>)}
               </ul>
             </div>

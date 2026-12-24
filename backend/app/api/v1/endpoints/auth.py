@@ -6,13 +6,14 @@ import uuid
 from datetime import datetime, timedelta
 from html import escape as html_escape
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Query, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
 
 from backend.app.db.session import get_db
-from backend.app.core import email as mail
+from backend.app.core import email as mail, user_search
 from backend.app.core.config import settings
 from backend.app.models.campus import PasswordResetModel, SignInEventModel, UserModel
 from backend.app.schemas.campus import UserLogin, UserCreate, UserOut, Token, PasswordChange
@@ -262,7 +263,7 @@ def list_users(
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     limit: int = Query(100, le=500),
-    offset: int = Query(0),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     _admin: dict = Depends(require_admin),
 ):
@@ -271,15 +272,16 @@ def list_users(
     if department: q = q.filter(UserModel.department == department)
     if status:     q = q.filter(UserModel.status == status)
     if search:     q = q.filter(
-        UserModel.name.ilike(f"%{search}%") | UserModel.email.ilike(f"%{search}%")
+        user_search.matches(search)
     )
     total = q.count()
-    users = q.offset(offset).limit(limit).all()
+    users = q.order_by(UserModel.name, UserModel.id).offset(offset).limit(limit).all()
+    by_role = dict(db.query(UserModel.role, func.count(UserModel.id)).group_by(UserModel.role).all())
     # Students' roll numbers live on their academic profile (Student Services)
     from backend.app.models.services import StudentProfileModel
     rolls = {p.user_id: p.roll_no for p in db.query(StudentProfileModel).filter(
         StudentProfileModel.user_id.in_([u.id for u in users])).all()}
-    return {"total": total, "users": [
+    return {"total": total, "by_role": by_role, "users": [
         UserOut.model_validate(u).model_dump() | {"roll_no": rolls.get(u.id) or u.roll_no, "staff_id": u.staff_id}
         for u in users]}
 

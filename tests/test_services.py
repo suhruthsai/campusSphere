@@ -59,9 +59,10 @@ check("to date before from date -> 422", s == 422, d)
 s, d = call("POST", "/services/requests", tok["mentor"], {"doc_type": "bonafide", "purpose": "Passport application"})
 check("faculty cannot request -> 403", s == 403, d)
 
-# Happy path: bonafide through all five approvers
+# The demo student is not on the roll list, so the checks send every request through the full route
 s, req = call("POST", "/services/requests", tok["student"], {"doc_type": "bonafide", "purpose": "Passport application"})
-check("create bonafide", s == 200 and req["status"] == "in_review" and len(req["steps"]) == 5, req)
+check("create bonafide", s == 200 and req["status"] == "in_review" and [x["role"] for x in req["steps"]] == ["mentor", "hod", "principal"]
+      and req["auto"]["route"] == "full", req)
 rid = req["id"]
 check("ref no format", req["ref_no"].startswith("MVSR/BON/"), req["ref_no"])
 check("starts at mentor in CSE block", req["current_role"] == "mentor" and req["location"] == "cse", req)
@@ -80,8 +81,7 @@ check("mentor inbox has it", s == 200 and any(r["id"] == rid and r["can_act"] fo
 s, inbox = call("GET", "/services/approvals/inbox", tok["hod"])
 check("HOD inbox doesn't have it yet", s == 200 and not any(r["id"] == rid for r in inbox["mine"]))
 
-for role, expect_next, expect_loc in [("mentor", "class_incharge", "cse"), ("class_incharge", "ahod", "cse"),
-                                      ("ahod", "hod", "cse"), ("hod", "principal", "civilit")]:
+for role, expect_next, expect_loc in [("mentor", "hod", "cse"), ("hod", "principal", "civilit")]:
     s, d = call("POST", f"/services/requests/{rid}/approve", tok[role], {"remarks": f"OK from {role}"})
     check(f"{role} approves -> {expect_next} at {expect_loc}",
           s == 200 and d["current_role"] == expect_next and d["location"] == expect_loc, d)

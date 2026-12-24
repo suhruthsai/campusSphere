@@ -3,7 +3,7 @@ import {
   Download, Edit2, KeyRound, PlusCircle, Search, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import PageTransition from '../../components/PageTransition.jsx';
 import { roleColors } from '../../utils/auth.js';
 import { authApi, saveBlob } from '../../utils/api.js';
@@ -43,10 +43,16 @@ function parseCsv(text) {
   return rows;
 }
 
+const PAGE_SIZE = 50;
+const EXPORT_SIZE = 500;   // the most the server sends at once
+
 const EMPTY_FORM = { name: '', email: '', role: 'student', department: 'CSE', status: 'active' };
 
 export default function UserManagement() {
-  const [userList, setUserList]       = useState([]);
+  const [userList, setUserList]       = useState([]);   // the page on screen
+  const [total, setTotal]             = useState(0);    // users matching the tab, department and search
+  const [byRole, setByRole]           = useState({});   // every user, counted by role
+  const [page, setPage]               = useState(0);
   const [loading, setLoading]         = useState(true);
   const [activeTab, setActiveTab]     = useState('All');
   const [search, setSearch]           = useState('');
@@ -58,38 +64,46 @@ export default function UserManagement() {
   const [importResult, setImportResult] = useState(null);
   const fileRef = useRef(null);
 
-  // Fetch users from API
-  const loadUsers = async () => {
+  // The server filters and searches, so every user can be found however many there are
+  const filters = useCallback(() => ({
+    ...(activeTab !== 'All' && { role: activeTab.toLowerCase() }),
+    ...(deptFilter !== 'All' && { department: deptFilter }),
+    ...(search.trim() && { search: search.trim() }),
+  }), [activeTab, deptFilter, search]);
+
+  const latest = useRef(0);   // answers can arrive out of order while typing: only the newest request counts
+  const loadUsers = useCallback(async () => {
+    const mine = ++latest.current;
     try {
       setLoading(true);
-      const res = await authApi.users({ limit: 500 });
+      const res = await authApi.users({ ...filters(), limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+      if (mine !== latest.current) return;
+      setTotal(res.total);
+      setByRole(res.by_role);
+      if (!res.users.length && page > 0) { setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)); return; }
       // The backend returns avatar? if not we compute it
       setUserList(res.users.map(u => ({
         ...u, 
         avatar: u.name.split(' ').map((w) => w[0]).join('').slice(0,2).toUpperCase()
       })));
     } catch (e) {
+      if (mine !== latest.current) return;
       console.error(e);
       alert('Failed to load users');
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
-  };
+  }, [filters, page]);
 
   useEffect(() => {
-    loadUsers();
-  }, []);
+    const t = setTimeout(loadUsers, 250);   // wait for a pause in typing
+    return () => clearTimeout(t);
+  }, [loadUsers]);
+
+  // A new filter starts again from the first page
+  const changeFilter = (setter) => (value) => { setter(value); setPage(0); };
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  // Filter
-  const filtered = userList.filter((u) => {
-    const matchRole  = activeTab === 'All' || u.role === activeTab.toLowerCase();
-    const matchDept  = deptFilter === 'All' || u.department === deptFilter;
-    const matchSearch = !search || u.name.toLowerCase().includes(search.toLowerCase()) ||
-                        u.email.toLowerCase().includes(search.toLowerCase());
-    return matchRole && matchDept && matchSearch;
-  });
 
   const openAdd = () => { setEditUser(null); setForm(EMPTY_FORM); setModalOpen(true); };
   const openEdit = (u) => { setEditUser(u); setForm({ name: u.name, email: u.email, role: u.role, department: u.department, status: u.status }); setModalOpen(true); };
@@ -126,17 +140,29 @@ export default function UserManagement() {
   const confirmDelete = async () => {
     try {
       await authApi.deleteUser(deleteTarget.id);
-      setUserList((prev) => prev.filter((u) => u.id !== deleteTarget.id));
       setDeleteTarget(null);
+      loadUsers();
     } catch (e) {
       alert(e.message || 'Error deleting user');
     }
   };
 
-  // Export the users currently shown (after tab / department / search filters)
-  const exportCsv = () => {
+  // Export every user matching the tab, department and search, not only the page on screen
+  const exportCsv = async () => {
+    const all = [];
+    try {
+      for (let count = 1; all.length < count;) {
+        const res = await authApi.users({ ...filters(), limit: EXPORT_SIZE, offset: all.length });
+        if (!res.users.length) break;
+        all.push(...res.users);
+        count = res.total;
+      }
+    } catch (e) {
+      alert(e.message || 'Could not export the users');
+      return;
+    }
     const rows = [['name', 'email', 'role', 'department', 'roll_no', 'status', 'joined_at'],
-      ...filtered.map((u) => [u.name, u.email, u.role, u.department, u.roll_no || '', u.status, u.joined_at || ''])];
+      ...all.map((u) => [u.name, u.email, u.role, u.department, u.roll_no || '', u.status, u.joined_at || ''])];
     saveBlob(new Blob([toCsv(rows)], { type: 'text/csv' }), `campussphere-users-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
@@ -172,7 +198,9 @@ export default function UserManagement() {
     loadUsers();
   };
 
-  const counts = { All: userList.length, Student: userList.filter((u) => u.role==='student').length, Faculty: userList.filter((u) => u.role==='faculty').length, Staff: userList.filter((u) => u.role==='staff').length, Admin: userList.filter((u) => u.role==='admin').length };
+  const everyone = Object.values(byRole).reduce((a, n) => a + n, 0);
+  const counts = Object.fromEntries(TABS.map((t) => [t, t === 'All' ? everyone : byRole[t.toLowerCase()] || 0]));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <PageTransition className="min-h-screen px-4 pb-20 pt-28 sm:px-6">
@@ -184,10 +212,10 @@ export default function UserManagement() {
             <h1 className="font-display text-2xl font-extrabold text-white flex items-center gap-2">
               <Users size={22} className="text-[#00E5FF]" /> User Management
             </h1>
-            <p className="mt-0.5 text-sm text-slate-400">{userList.length} total users · MVSR Engineering College</p>
+            <p className="mt-0.5 text-sm text-slate-400">{everyone} total users · MVSR Engineering College</p>
           </div>
           <div className="flex gap-2">
-            <button onClick={exportCsv} title="Download the users shown below as CSV"
+            <button onClick={exportCsv} title="Download every user matching the filters as CSV"
                     className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/10 transition">
               <Download size={13} /> Export
             </button>
@@ -219,7 +247,7 @@ export default function UserManagement() {
         {/* Tabs */}
         <div className="mb-4 flex flex-wrap gap-1.5">
           {TABS.map((tab) => (
-            <button key={tab} onClick={() => setActiveTab(tab)}
+            <button key={tab} onClick={() => changeFilter(setActiveTab)(tab)}
                     className="rounded-xl px-4 py-2 text-xs font-semibold transition"
                     style={activeTab === tab
                       ? { background: 'rgba(0,229,255,0.12)', color: '#00E5FF', border: '1px solid rgba(0,229,255,0.25)' }
@@ -233,11 +261,11 @@ export default function UserManagement() {
         <div className="mb-4 flex flex-wrap gap-2">
           <div className="relative">
             <Search size={13} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)}
-                   placeholder="Search name or email…"
+            <input value={search} onChange={(e) => changeFilter(setSearch)(e.target.value)}
+                   placeholder="Search name, email or roll no…"
                    className="rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-4 text-xs text-white outline-none focus:border-[#00E5FF]/40 w-60" />
           </div>
-          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}
+          <select value={deptFilter} onChange={(e) => changeFilter(setDeptFilter)(e.target.value)}
                   className="rounded-xl border border-white/10 bg-[#04091a] py-2.5 px-3 text-xs text-slate-300 outline-none">
             {DEPARTMENTS.map((d) => <option key={d} value={d}>{d === 'All' ? 'All Departments' : d}</option>)}
           </select>
@@ -255,7 +283,7 @@ export default function UserManagement() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((u) => {
+                {userList.map((u) => {
                   const rc = roleColors[u.role];
                   return (
                     <tr key={u.id} className="border-b border-white/5 hover:bg-white/4 transition">
@@ -303,7 +331,7 @@ export default function UserManagement() {
                     </tr>
                   );
                 })}
-                {filtered.length === 0 && (
+                {userList.length === 0 && (
                   <tr><td colSpan={7} className="px-4 py-12 text-center text-slate-600">
                     {loading ? 'Loading users from database...' : 'No users match your filters.'}
                   </td></tr>
@@ -311,6 +339,18 @@ export default function UserManagement() {
               </tbody>
             </table>
           </div>
+          {total > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 px-4 py-3 text-xs text-slate-400">
+              <span>Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of {total}</span>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setPage(page - 1)} disabled={page === 0}
+                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 font-semibold text-slate-300 transition hover:bg-white/10 disabled:opacity-40">Previous</button>
+                <span>Page {page + 1} of {pages}</span>
+                <button onClick={() => setPage(page + 1)} disabled={page + 1 >= pages}
+                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 font-semibold text-slate-300 transition hover:bg-white/10 disabled:opacity-40">Next</button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

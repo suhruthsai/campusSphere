@@ -138,7 +138,7 @@ function Marker({ entryId, date, onBack }) {
         <p className="text-sm text-slate-400">{s.section}{s.batch ? ` · ${s.batch}` : ''} · P{s.period} {s.time} · {s.classroom} · {s.date}</p>
         <p className="mt-2 text-xs text-slate-500">
           Everyone starts as present. Tap a student to mark absent, tap again for late. {s.saved ? `Saved by ${s.marked_by}.` : 'Not saved yet.'}
-          {!s.can_edit && ` Locked ${s.edit_hours} hours after class; ask your HOD to correct it.`}
+          {s.locked_reason && ` ${s.locked_reason}.`}
           {s.placeholder_roll_list && ' (Placeholder roll list.)'}
         </p>
         {s.note && <p className="mt-2 text-sm text-amber-200">{s.note}</p>}

@@ -16,12 +16,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.attendance import core as A
+from backend.app.core import substitutes as S
 from backend.app.core.campus_time import campus_now
 from backend.app.core.roles import user_roles
 from backend.app.core.security import get_current_user, require_admin
 from backend.app.db.session import get_db
 from backend.app.models.attendance import AttendanceGroupModel, AttendanceMarkModel, AttendanceSessionModel
-from backend.app.models.campus import SubstitutionModel, TimetableEntryModel
+from backend.app.models.campus import TimetableEntryModel
 from backend.app.models.services import RosterEntryModel, StudentProfileModel
 
 router = APIRouter()
@@ -86,11 +87,10 @@ def classes(day: Optional[date] = Query(None, alias="date"), scope: Literal["min
                                                    TimetableEntryModel.day_of_week == day.weekday()).all()
     roles = user_roles(db, current)
     fac = A.faculty_profile(db, current)
-    subs = {(s.section, s.period_number): s for s in db.query(SubstitutionModel).filter(
-        SubstitutionModel.date == day, SubstitutionModel.status == "active").all()}
+    subs = S.active_on(db, day)
     out = []
     for e in sorted(entries, key=lambda e: (e.period_number, e.section)):
-        sub = subs.get((e.section, e.period_number))
+        sub = S.substitute_for(subs, e)
         mine = fac and ((e.faculty_id == fac.id and not (sub and sub.replacement_faculty_id != fac.id))
                         or (sub and sub.replacement_faculty_id == fac.id))
         dept_view = scope == "department" and (current["role"] == "admin" or A._dept(e.department) in roles["hod_departments"])
@@ -127,6 +127,7 @@ def get_session(entry_id: int, day: date = Query(..., alias="date"), db: Session
     saved = {m.roll_no: m.status for m in db.query(AttendanceMarkModel).filter(AttendanceMarkModel.session_id == s.id)} if s else {}
     in_group = {r.roll_no for r in members}
     r = A.rules(db)
+    locked = A.locked_reason(r, acc, e, day, bool(s))
     note = None
     if not roster:
         note = f"The roll list for {e.section} hasn't been imported yet (Services → Roll list)."
@@ -138,7 +139,7 @@ def get_session(entry_id: int, day: date = Query(..., alias="date"), db: Session
         "period": e.period_number, "time": f"{e.start_time}–{e.end_time}", "classroom": e.classroom_id,
         "saved": bool(s), "marked_by": s.marked_by_name if s else None,
         "marked_at": s.updated_at.isoformat() if s and s.updated_at else None,
-        "can_edit": A.editable(r, acc, e, day, bool(s)), "manage": acc["manage"], "edit_hours": r.edit_hours,
+        "can_edit": not locked, "locked_reason": locked, "manage": acc["manage"], "edit_hours": r.edit_hours,
         "placeholder_roll_list": any((x.source or "").startswith("GENERATED") for x in roster[:1]),
         "note": note,
         "students": [{"roll_no": x.roll_no, "name": x.name, "in_group": x.roll_no in in_group,
@@ -162,8 +163,9 @@ def put_session(body: SessionIn, db: Session = Depends(get_db), current: dict = 
         raise HTTPException(status_code=403, detail=acc.get("why", "Not your class"))
     s = _session(db, e.id, body.date)
     r = A.rules(db)
-    if not A.editable(r, acc, e, body.date, bool(s)):
-        raise HTTPException(status_code=403, detail=f"Attendance locks {r.edit_hours} hours after class; ask your HOD to correct it")
+    locked = A.locked_reason(r, acc, e, body.date, bool(s))
+    if locked:
+        raise HTTPException(status_code=403, detail=locked)
     members = A.group_members(db, e.section, e.batch, A.class_list(db, e.section))
     rolls = {m.roll_no for m in members}
     if not rolls:

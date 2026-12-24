@@ -286,8 +286,8 @@ export default function TimetableManagement() {
   useEffect(() => { if (tab === "overrides") loadOverrides(); }, [tab, viewMode, filterRoom]);
 
   const handleDelete = async (id) => {
-    if (!confirm("Permanently delete this timetable entry?")) return;
-    await timetableApi.delete(id);
+    if (!confirm("Remove this class from the timetable? Attendance already marked for it is kept.")) return;
+    try { await timetableApi.delete(id); } catch (err) { alert(err.message || "Could not remove the class"); }
     load();
   };
 

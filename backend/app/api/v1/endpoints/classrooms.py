@@ -64,6 +64,11 @@ def delete_classroom(classroom_id: str, db: Session = Depends(get_db), _admin: d
     room = db.query(ClassroomModel).filter(ClassroomModel.id == classroom_id).first()
     if not room:
         raise HTTPException(status_code=404, detail="Classroom not found")
+    # Deleting a room would delete its classes and their attendance with it
+    classes = db.query(TimetableEntryModel).filter(TimetableEntryModel.classroom_id == classroom_id).count()
+    if classes:
+        raise HTTPException(status_code=409, detail=f"{room.name} can't be deleted: {classes} timetable classes (with their "
+                                                    "attendance records) belong to it")
     db.delete(room)
     db.commit()
     return {"message": "Deleted"}

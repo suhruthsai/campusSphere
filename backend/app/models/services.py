@@ -1,6 +1,5 @@
 # Student Services (V1): academic profiles, approver assignments and document requests
-# (bonafide / NOC) that move through the approval chain Mentor -> Class In-charge ->
-# Associate HOD -> HOD -> Principal.
+# (bonafide / NOC and leaving documents) that move through their approval chain.
 from datetime import datetime
 
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Text, Index
@@ -60,7 +59,7 @@ class DocumentRequestModel(Base):
     student      = Column(JSON, default=dict)
     steps        = Column(JSON, default=list)
     current_step = Column(Integer, default=0)
-    status       = Column(String, default="in_review", index=True)  # in_review | approved | rejected | cancelled
+    status       = Column(String, default="in_review", index=True)  # in_review | approved | rejected | cancelled | revoked
     step_since   = Column(DateTime, default=datetime.utcnow)  # when the current step started (SLA clock)
     verify_code  = Column(String, unique=True, index=True, nullable=False)
     created_at   = Column(DateTime, default=datetime.utcnow)
@@ -74,6 +73,17 @@ class DocumentRequestModel(Base):
     issued_file  = Column(String, nullable=True)       # uploaded final document (Exam Cell)
     dispatch     = Column(JSON, nullable=True)         # {"mode", "tracking", "at", "by"}
     pilot_run    = Column(String, nullable=True, index=True)   # generated pilot data: never a valid certificate
+    auto         = Column(JSON, nullable=True)         # automatic checks: {route, why, checks, rule, notes}
+    revoked      = Column(JSON, nullable=True)         # cancelled after issue: {reason, by_id, by_name, at}
+
+
+class ServiceSettingModel(Base):
+    """Student Services settings, e.g. whether certificates may be issued automatically."""
+    __tablename__ = "service_settings"
+
+    key        = Column(String, primary_key=True)
+    value      = Column(JSON, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class RosterEntryModel(Base):

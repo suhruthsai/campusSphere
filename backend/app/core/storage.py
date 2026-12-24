@@ -21,6 +21,7 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Iterator, Optional
+from urllib.parse import quote
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -161,8 +162,7 @@ class S3Storage:
         body = obj["Body"]
         headers = dict(headers)
         if filename and "content-disposition" not in {h.lower() for h in headers}:
-            safe = filename.replace('"', "")[:150]
-            headers["Content-Disposition"] = f'attachment; filename="{safe}"'
+            headers["Content-Disposition"] = content_disposition(filename, "attachment")
         if obj.get("ContentLength") is not None:
             headers["Content-Length"] = str(obj["ContentLength"])
 
@@ -233,6 +233,18 @@ def delete(k: str) -> None:
 def read_bytes(k: str) -> bytes:
     """The file's contents (raises FileNotFoundError)."""
     return backend().read_bytes(k)
+
+
+def content_disposition(filename: str, how: str = "inline") -> str:
+    """The Content-Disposition header for a file name in any language. Headers can only carry plain Latin
+    letters, so a name like "SSC – memo.pdf" or a Telugu one is sent encoded, with a plain fallback."""
+    name = re.sub(r'[\x00-\x1f\x7f"\\/]', "", filename or "").strip()[:150] or "file"
+    plain = name.encode("ascii", "ignore").decode().strip()
+    if plain == name:
+        return f'{how}; filename="{name}"'
+    if not plain or plain.startswith("."):
+        plain = "file" + plain
+    return f"{how}; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='', errors='replace')}"
 
 
 def send(k: str, media_type: Optional[str] = None, headers: Optional[dict] = None, filename: Optional[str] = None,

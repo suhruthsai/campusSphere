@@ -1,6 +1,6 @@
 // Admin setup for Student Services: who approves (class in-charge, AHOD, HOD, principal, CoE),
 // who clears no-dues, students' mentors and details, and an overview of every request.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trash2, UserCog } from 'lucide-react';
 import PageTransition from '../../components/PageTransition.jsx';
 import { DashboardHeading } from '../StudentDashboard.jsx';
@@ -227,21 +227,33 @@ function StudentEditor({ student, people, onSaved, onCancel }) {
   );
 }
 
+const STUDENTS_PER_PAGE = 50;
+
 function Students({ people }) {
   const [rows, setRows] = useState(null);
   const [editing, setEditing] = useState(null);
   const [q, setQ] = useState('');
-  const load = useCallback(() => servicesApi.students().then(setRows), []);
-  useEffect(() => { load(); }, [load]);
-  const shown = useMemo(() => (rows || []).filter((r) => `${r.name} ${r.roll_no} ${r.email}`.toLowerCase().includes(q.toLowerCase())), [rows, q]);
+  const [limit, setLimit] = useState(STUDENTS_PER_PAGE);
+  const [error, setError] = useState('');
+  const latest = useRef(0);   // answers can arrive out of order while typing: only the newest request counts
+  // The server searches every student; one extra row tells us whether there are more to show
+  const load = useCallback(() => {
+    const mine = ++latest.current;
+    return servicesApi.students({ search: q, limit: limit + 1 })
+      .then((r) => { if (mine === latest.current) { setRows(r); setError(''); } })
+      .catch((e) => { if (mine === latest.current) setError(e.message); });
+  }, [q, limit]);
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+  const shown = (rows || []).slice(0, limit);
 
   return (
     <section className="glass rounded-2xl p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="section-title">Students &amp; mentors</h2>
-        <input className={`${inputCls} max-w-xs`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or roll no." />
+        <input className={`${inputCls} max-w-xs`} value={q} onChange={(e) => { setQ(e.target.value); setLimit(STUDENTS_PER_PAGE); }} placeholder="Search name or roll no." />
       </div>
-      {!rows ? <p className="text-sm text-slate-400">Loading…</p> : (
+      {error && <p className="mb-2 text-sm text-rose-300">{error}</p>}
+      {!rows ? !error && <p className="text-sm text-slate-400">Loading…</p> : (
         <div className="space-y-2">
           {shown.map((s) => (
             <div key={s.user_id}>
@@ -261,14 +273,43 @@ function Students({ people }) {
             </div>
           ))}
           {shown.length === 0 && <p className="text-sm text-slate-500">No students found.</p>}
+          {rows.length > limit && <button className={btnGhost} onClick={() => setLimit(limit + STUDENTS_PER_PAGE)}>Show more students</button>}
         </div>
       )}
     </section>
   );
 }
 
-function Overview() {
+/** Hands a waiting request to another approver, when the current one has left or is away. */
+function ChangeApprover({ req, people, onChanged, onCancel }) {
+  const [userId, setUserId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const current = req.steps[req.current_step]?.approver_id;
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { onChanged(await servicesApi.changeApprover(req.id, userId)); } catch (err) { setError(err.message); setBusy(false); }
+  };
+  return (
+    <form onSubmit={save} className="flex w-full flex-wrap items-end gap-2 border-t border-white/5 pt-2">
+      <div className="min-w-0 flex-1 basis-64">
+        <label className={labelCls} htmlFor={`approver-${req.id}`}>New {req.current_label}, for this request only</label>
+        <select id={`approver-${req.id}`} className={inputCls} value={userId} onChange={(e) => setUserId(e.target.value)} required>
+          <option value="">Select a faculty / staff account</option>
+          {people.filter((p) => p.id !== current).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.department} · {p.email}</option>)}
+        </select>
+      </div>
+      <button type="submit" className={btnPrimary} disabled={busy || !userId}>Change</button>
+      <button type="button" className={btnGhost} onClick={onCancel}>Cancel</button>
+      {error && <p className="w-full text-xs text-rose-300">{error}</p>}
+    </form>
+  );
+}
+
+function Overview({ people }) {
   const [rows, setRows] = useState(null);
+  const [changing, setChanging] = useState(null);
   useEffect(() => { servicesApi.allRequests().then(setRows); }, []);
   if (!rows) return null;
   const count = (st) => rows.filter((r) => r.status === st).length;
@@ -284,13 +325,22 @@ function Overview() {
       </div>
       {unpaid > 0 && <p className="-mt-2 mb-3 text-xs text-amber-300">{unpaid} request{unpaid > 1 ? 's are' : ' is'} waiting for the student to pay the fee.</p>}
       <div className="space-y-2">
-        {rows.slice(0, 30).map((r) => (
+        {rows.slice(0, Math.max(30, open.length)).map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/5 px-3 py-2 text-sm">
             <div>
               <p className="text-white">{r.doc_name} · <span className="text-slate-300">{r.student.name}</span> <span className="font-mono text-[11px] text-slate-500">{r.ref_no}</span></p>
               <p className="text-xs text-slate-400">{whereNow(r)}{r.status === 'in_review' ? ` · ${fmtWaiting(r.waiting_hours)}` : ''} · {fmtIst(r.created_at, false)}</p>
+              {r.status === 'in_review' && r.steps[r.current_step]?.changes?.slice(-1).map((c) => (
+                <p key={c.at} className="text-xs text-slate-500">Changed from {c.from_name} by {c.by_name}, {fmtIst(c.at)}</p>
+              ))}
             </div>
-            <div className="flex items-center gap-2">{r.overdue && <span className="text-[11px] font-semibold text-rose-300">Overdue</span>}<StatusBadge status={r.status} /></div>
+            <div className="flex items-center gap-2">{r.overdue && <span className="text-[11px] font-semibold text-rose-300">Overdue</span>}<StatusBadge status={r.status} />
+              {r.status === 'in_review' && changing !== r.id && <button type="button" className={btnGhost} onClick={() => setChanging(r.id)}>Change approver</button>}
+            </div>
+            {changing === r.id && (
+              <ChangeApprover req={r} people={people} onCancel={() => setChanging(null)}
+                onChanged={(u) => { setRows((all) => all.map((x) => (x.id === u.id ? u : x))); setChanging(null); }} />
+            )}
           </div>
         ))}
         {rows.length === 0 && <p className="text-sm text-slate-500">No requests yet.</p>}
@@ -308,7 +358,7 @@ export default function ServicesSetup() {
       <Assignments people={people} />
       <ClearanceOfficers people={people} />
       <Students people={people} />
-      <Overview />
+      <Overview people={people} />
     </PageTransition>
   );
 }

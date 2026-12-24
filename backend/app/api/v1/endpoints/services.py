@@ -1,14 +1,15 @@
 # Student Services — document requests through their approval chain, issued as QR-verifiable PDFs.
-#   V1: bonafide & NOC (Mentor -> Class In-charge -> AHOD -> HOD -> Principal)
+#   V1: bonafide & NOC, checked automatically first: issued at once, HOD only, or Mentor -> HOD -> Principal
 #   V3: leaving documents (HOD/CoE -> Principal); fees paid online; Exam Cell uploads PC/CMM/transcripts.
 from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from backend.app.core import storage
+from backend.app.core import storage, user_search
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.core.roles import user_roles
 from backend.app.core.security import get_current_user, require_admin
 from backend.app.db.session import get_db
 from backend.app.models.admissions import AdmissionModel
@@ -19,9 +20,9 @@ from backend.app.models.services import (
 )
 from backend.app.student_services import joining as J
 from backend.app.student_services import payments as P
-from backend.app.student_services import workflow
+from backend.app.student_services import autoissue, workflow
 from backend.app.student_services.catalog import (
-    COURSE_COMPLETED, DOC_TYPES, NOC_DATED_PURPOSES, OTHER, ROLE_LABELS, public_catalog,
+    AUTO_DOCS, COURSE_COMPLETED, DOC_TYPES, NOC_DATED_PURPOSES, OTHER, ROLE_LABELS, public_catalog,
 )
 from backend.app.student_services.pdf import render_pdf
 
@@ -54,10 +55,30 @@ class RequestIn(BaseModel):
     doc_type: Literal["bonafide", "noc", "tc", "conduct", "course_completion", "moi", "provisional", "cmm", "transcripts"]
     purpose: str = Field(..., max_length=80)
     details: dict = Field(default_factory=dict)
+    # Asked once, with the first request, and remembered in the profile
+    parent_name: Optional[str] = Field(None, max_length=100)
+    gender: Optional[Literal["male", "female", "other"]] = None
 
 
 class ActionIn(BaseModel):
     remarks: Optional[str] = Field(None, max_length=500)
+
+
+class BulkApproveIn(BaseModel):
+    ids: list[int] = Field(..., min_length=1, max_length=50)
+    remarks: Optional[str] = Field(None, max_length=500)
+
+
+class RevokeIn(BaseModel):
+    reason: str = Field(..., max_length=500)
+
+
+class AutoIssueIn(BaseModel):
+    enabled: bool
+
+
+class ApproverIn(BaseModel):
+    user_id: str
 
 
 class DispatchIn(BaseModel):
@@ -247,13 +268,10 @@ def update_my_profile(body: ProfileIn, db: Session = Depends(get_db), current: d
 
 
 # ── Requests (students) ────────────────────────────────────────────────────────
-@router.post("/requests", summary="Request a document")
-def create_request(body: RequestIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
-    if current["role"] != "student":
-        raise HTTPException(status_code=403, detail="Only students can request documents")
-    user = db.query(UserModel).filter(UserModel.id == current["sub"]).first()
+def prepare_request(db: Session, user: UserModel, body: RequestIn) -> dict:
+    """Every check on a new request, creating nothing. Shared by the form, its preview and Mitra."""
     profile = db.query(StudentProfileModel).filter(StudentProfileModel.user_id == user.id).first()
-    if not _profile_out(db, profile, user)["complete"]:
+    if not (profile and profile.year and profile.section and (profile.roll_no or user.roll_no)):
         raise HTTPException(status_code=400, detail="Please complete your academic profile first")
     doc = DOC_TYPES[body.doc_type]
     exit_rec = db.query(ExitModel).filter(ExitModel.user_id == user.id).first()
@@ -270,35 +288,80 @@ def create_request(body: RequestIn, db: Session = Depends(get_db), current: dict
     ).first()
     if open_same:
         raise HTTPException(status_code=409, detail=f"You already have this request open ({open_same.ref_no})")
-
-    try:
-        steps = workflow.resolve_chain(db, profile, doc["chain"])
-    except workflow.ChainError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    issued = autoissue.just_issued(db, user, body.doc_type, body.purpose, details)
+    if issued:
+        raise HTTPException(status_code=409, detail=f"This certificate was issued a moment ago ({issued.ref_no})")
 
     fee = _fees(db).get(body.doc_type, doc["fee"])
     copies = int(details.get("copies", 1)) if doc.get("per_copy") else 1
-    amount = fee * copies
+    auto = autoissue.decide(db, user, profile, body.doc_type, body.purpose, details, fee) if body.doc_type in AUTO_DOCS else None
+    try:
+        steps = workflow.resolve_chain(db, profile, auto["roles"] if auto else doc["chain"])
+    except workflow.ChainError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"profile": profile, "doc": doc, "exit": exit_rec, "details": details, "steps": steps, "auto": auto,
+            "amount": fee * copies, "copies": copies}
+
+
+def missing_personal(profile: StudentProfileModel, body: RequestIn) -> list:
+    """What a certificate still needs from the student: it is asked once and then remembered."""
+    return [label for label, have, given in (
+        ("parent's name", profile.parent_name, len((body.parent_name or "").strip()) >= 2), ("gender", profile.gender, body.gender))
+        if not have and not given]
+
+
+def _requesting_student(db: Session, current: dict) -> UserModel:
+    if current["role"] != "student":
+        raise HTTPException(status_code=403, detail="Only students can request documents")
+    return db.query(UserModel).filter(UserModel.id == current["sub"]).first()
+
+
+@router.post("/requests/check", summary="Who will approve this request, before sending it")
+def check_request(body: RequestIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    p = prepare_request(db, _requesting_student(db, current), body)
+    return {"auto": p["auto"], "amount": p["amount"], "steps": [{"label": s["label"], "approver_name": s["approver_name"]} for s in p["steps"]]}
+
+
+@router.post("/requests", summary="Request a document")
+def create_request(body: RequestIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    user = _requesting_student(db, current)
+    p = prepare_request(db, user, body)
+    profile, doc, auto, amount = p["profile"], p["doc"], p["auto"], p["amount"]
+    missing = missing_personal(profile, body)
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Please add your {' and '.join(missing)} first")
+    profile.parent_name = profile.parent_name or body.parent_name.strip()
+    profile.gender = profile.gender or body.gender
+
     extra = {}
-    if exit_rec:
-        extra = {"leaving_date": exit_rec.leaving_date.isoformat(), "exit_reason": exit_rec.reason}
+    if p["exit"]:
+        extra = {"leaving_date": p["exit"].leaving_date.isoformat(), "exit_reason": p["exit"].reason}
     adm = db.query(AdmissionModel).filter(AdmissionModel.user_id == user.id).first()
     if adm:
         extra.update({"date_of_birth": adm.date_of_birth.isoformat() if adm.date_of_birth else None,
                       "admitted_year": adm.academic_year})
+    student = workflow.student_snapshot(user, profile, extra)
+    instant = bool(auto) and auto["route"] == "instant"
+    if auto:
+        auto = {k: v for k, v in auto.items() if k != "roles"}
+        if instant and not autoissue.parent_confirmed(db, user, profile):
+            # Nobody reads this certificate before it goes out, so it only states what college records confirm
+            student["parent_name"] = None
+            auto["notes"] = ["Your parent's name is left off because it isn't in the college records."]
 
     now = datetime.utcnow()
     req = DocumentRequestModel(
-        student_id=user.id, doc_type=body.doc_type, purpose=body.purpose, details=details,
-        student=workflow.student_snapshot(user, profile, extra), steps=steps, current_step=0,
-        status="awaiting_payment" if amount > 0 else "in_review", step_since=now, created_at=now,
+        student_id=user.id, doc_type=body.doc_type, purpose=body.purpose, details=p["details"],
+        student=student, steps=p["steps"], current_step=0, auto=auto,
+        status="awaiting_payment" if amount > 0 else "approved" if instant else "in_review", step_since=now, created_at=now,
+        issued_at=now if instant else None,
         verify_code=workflow.new_verify_code(db), amount=amount, fulfilment=doc["fulfilment"],
     )
     db.add(req)
     db.flush()                       # assigns the id used in the reference number
     workflow.assign_ref_no(req)
     if amount > 0:
-        label = doc["name"] + (f" × {copies}" if copies > 1 else "")
+        label = doc["name"] + (f" × {p['copies']}" if p["copies"] > 1 else "")
         pay = P.new_payment(db, user.id, "document", [{"fee_head_id": None, "name": label, "amount": amount}],
                             {"request_id": req.id, "ref_no": req.ref_no})
         req.payment_id = pay.id
@@ -455,6 +518,72 @@ def reject(req_id: int, body: ActionIn, db: Session = Depends(get_db), current: 
     return _act(req_id, False, body, db, current)
 
 
+@router.post("/approvals/bulk-approve", summary="Approve several requests waiting at my own desk")
+def bulk_approve(body: BulkApproveIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    results = []
+    for req_id in dict.fromkeys(body.ids):
+        req = db.query(DocumentRequestModel).filter(DocumentRequestModel.id == req_id).first()
+        # Own desk only: an admin stepping in for someone else does it one request at a time
+        if not req or not workflow.can_act(req, current) or req.steps[req.current_step]["approver_id"] != current["sub"]:
+            results.append({"id": req_id, "ok": False, "detail": "This request isn't waiting for you"})
+            continue
+        workflow.act(db, req, current, True, body.remarks)
+        db.commit()
+        results.append({"id": req_id, "ok": True, "status": req.status})
+    return {"approved": sum(r["ok"] for r in results), "results": results}
+
+
+def _oversees(db: Session, current: dict):
+    """Whose certificates this person looks after: a test on a request (admins and the Principal: all; an HOD: the department)."""
+    roles = user_roles(db, current)
+    everyone, depts = roles["admin"] or roles["principal"], set(roles["hod_departments"])
+    return roles, lambda req: everyone or ((req.student or {}).get("department") or "").upper() in depts
+
+
+@router.get("/approvals/overview", summary="Late requests and issued certificates I look after (HOD, Principal, admins)")
+def approvals_overview(search: Optional[str] = Query(None, max_length=60), db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    roles, mine = _oversees(db, current)
+    if not (roles["management"] or roles["hod"]):
+        return {"oversees": False, "late": [], "issued": [], "auto_issue": None, "can_switch": False}
+    late = [s for r in db.query(DocumentRequestModel).filter(DocumentRequestModel.status == "in_review").order_by(DocumentRequestModel.step_since).all()
+            if mine(r) and r.current_step < len(r.steps) and r.steps[r.current_step]["approver_id"] != current["sub"]
+            and (s := workflow.serialize(r, current))["escalated"]]
+    q = (search or "").strip().lower()
+    issued = [r for r in db.query(DocumentRequestModel).filter(DocumentRequestModel.status.in_(["approved", "revoked"]))
+              .order_by(DocumentRequestModel.issued_at.desc()).all()
+              if mine(r) and (not q or q in f"{r.ref_no} {(r.student or {}).get('name')} {(r.student or {}).get('roll_no')}".lower())]
+    r = autoissue.rule(db)
+    return {"oversees": True, "late": late, "issued": [workflow.serialize(x, current) for x in issued[:60]], "issued_total": len(issued),
+            "auto_issue": {**{k: r[k] for k in ("enabled", "by_name", "by_role", "at")},
+                           "issued": sum(1 for x in issued if (x.auto or {}).get("route") == "instant")},
+            "can_switch": roles["management"]}
+
+
+@router.put("/auto-issue", summary="Switch automatic certificates on or off (Principal, admins)")
+def switch_auto_issue(body: AutoIssueIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    roles = user_roles(db, current)
+    if not roles["management"]:
+        raise HTTPException(status_code=403, detail="Only the Principal or an admin can change this")
+    r = autoissue.set_rule(db, body.enabled, current, "Principal" if roles["principal"] else "Administrator")
+    db.commit()
+    return {k: r[k] for k in ("enabled", "by_name", "by_role", "at")}
+
+
+@router.post("/requests/{req_id}/revoke", summary="Cancel an issued certificate (HOD, Principal, admins)")
+def revoke_certificate(req_id: int, body: RevokeIn, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
+    req = _get_request(db, req_id)
+    if not _oversees(db, current)[1](req):
+        raise HTTPException(status_code=403, detail="Only the student's HOD, the Principal or an admin can cancel a certificate")
+    if req.status != "approved":
+        raise HTTPException(status_code=400, detail="Only an issued certificate can be cancelled")
+    if len(body.reason.strip()) < 5:
+        raise HTTPException(status_code=422, detail="Please give a reason (at least 5 characters)")
+    workflow.revoke(req, current, body.reason)
+    db.commit()
+    db.refresh(req)
+    return workflow.serialize(req, current)
+
+
 # ── Admin setup ────────────────────────────────────────────────────────────────
 @router.get("/admin/approvers", summary="Users who can be approvers")
 def list_approver_users(db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
@@ -514,11 +643,14 @@ def delete_assignment(assignment_id: int, db: Session = Depends(get_db), _admin:
 
 
 @router.get("/admin/students", summary="Students and their academic profiles")
-def list_students(department: Optional[str] = Query(None), db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
+def list_students(department: Optional[str] = Query(None), search: Optional[str] = Query(None, max_length=100),
+                  limit: Optional[int] = Query(None, ge=1, le=1000), db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
     q = db.query(UserModel).filter(UserModel.role == "student")
     if department:
         q = q.filter(UserModel.department == department)
-    users = q.order_by(UserModel.name).limit(500).all()
+    if search and search.strip():
+        q = q.filter(user_search.matches(search))
+    users = q.order_by(UserModel.name, UserModel.id).limit(limit).all()   # no limit: every student
     profiles = {p.user_id: p for p in db.query(StudentProfileModel).filter(
         StudentProfileModel.user_id.in_([u.id for u in users])).all()}
     return [_profile_out(db, profiles.get(u.id), u) for u in users]
@@ -596,14 +728,33 @@ def all_requests(status: Optional[str] = Query(None), db: Session = Depends(get_
     q = db.query(DocumentRequestModel)
     if status:
         q = q.filter(DocumentRequestModel.status == status)
-    rows = q.order_by(DocumentRequestModel.created_at.desc()).limit(300).all()
+    # Requests still in review come first, so an old stuck one is never cut off by the limit
+    rows = q.order_by(DocumentRequestModel.status != "in_review", DocumentRequestModel.created_at.desc()).limit(300).all()
     return [workflow.serialize(r) for r in rows]
+
+
+@router.post("/admin/requests/{req_id}/approver", summary="Give the current step to another approver")
+def change_approver(req_id: int, body: ApproverIn, db: Session = Depends(get_db), admin: dict = Depends(require_admin)):
+    req = _get_request(db, req_id)
+    if req.status != "in_review" or req.current_step >= len(req.steps):
+        raise HTTPException(status_code=400, detail="This request isn't waiting for an approval")
+    user = db.query(UserModel).filter(UserModel.id == body.user_id).first()
+    if not user or user.role not in APPROVER_ROLES or user.status != "active":
+        raise HTTPException(status_code=400, detail="Choose an active faculty, staff or admin account")
+    if user.id == req.steps[req.current_step]["approver_id"]:
+        raise HTTPException(status_code=400, detail=f"The request is already with {user.name}")
+    workflow.change_approver(req, user, admin)
+    db.commit()
+    db.refresh(req)
+    return workflow.serialize(req, admin)
 
 
 # ── Public verification ────────────────────────────────────────────────────────
 @public_router.get("/verify/{code}", summary="Verify a document by its QR code (public)")
 def verify(code: str, db: Session = Depends(get_db)):
     req = db.query(DocumentRequestModel).filter(DocumentRequestModel.verify_code == code.strip().upper()).first()
+    if req and req.status == "revoked" and not req.pilot_run:
+        return {"valid": False, "revoked": True}
     if not req or req.status != "approved" or req.pilot_run:   # generated pilot requests are never valid documents
         return {"valid": False}
     s = req.student or {}
@@ -619,4 +770,5 @@ def verify(code: str, db: Session = Depends(get_db)):
         "academic_year": s.get("academic_year"),
         "issued_at": req.issued_at.isoformat() if req.issued_at else None,
         "approved_by": [{"role": st["label"], "name": st.get("acted_by_name") or st["approver_name"]} for st in req.steps],
+        "automatic": (req.auto or {}).get("route") == "instant",
     }

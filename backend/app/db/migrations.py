@@ -12,6 +12,8 @@ ADDED_COLUMNS = {
         ("issued_file", "VARCHAR"),     # stored name of the uploaded final document
         ("dispatch", "JSON"),           # {"mode", "tracking", "at", "by"} for postal / WES delivery
         ("pilot_run", "VARCHAR"),       # generated pilot data: never a valid certificate
+        ("auto", "JSON"),               # automatic checks and the route they chose
+        ("revoked", "JSON"),            # a certificate cancelled after it was issued
     ],
     "announcements": [              # Notices for everyone: who a notice is for
         ("audience", "VARCHAR"),        # all | students | staff (NULL on old rows = all)

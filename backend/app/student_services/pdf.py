@@ -19,6 +19,8 @@ from backend.app.core.config import settings
 from backend.app.models.services import DocumentRequestModel
 from backend.app.student_services.catalog import NOC_DATED_PURPOSES, OTHER
 
+SIGNATURE_TITLES = {"principal": "PRINCIPAL", "hod": "HEAD OF THE DEPARTMENT"}
+
 # Placeholder letterhead until the college supplies its official one
 COLLEGE_NAME = "MVSR ENGINEERING COLLEGE"
 COLLEGE_LINES = [
@@ -231,17 +233,24 @@ def render_pdf(req: DocumentRequestModel) -> bytes:
         p.drawOn(c, 20 * mm, y)
         y -= 5 * mm
 
-    # ── Approval trail ──
+    # ── Approval trail (or, for a certificate issued automatically, what was checked) ──
+    instant = (req.auto or {}).get("route") == "instant"
     y -= 4 * mm
     c.setFont("Helvetica-Bold", 9)
     c.setFillColor(NAVY)
-    c.drawString(20 * mm, y, "DIGITAL APPROVAL TRAIL")
+    c.drawString(20 * mm, y, "AUTOMATIC CHECKS" if instant else "DIGITAL APPROVAL TRAIL")
     y -= 2 * mm
     rows = [["#", "Role", "Approved by", "Date & time (IST)"]]
     for i, s in enumerate(req.steps, 1):
         when = _ist(s["acted_at"]).strftime("%d-%m-%Y %H:%M") if s.get("acted_at") else ""
         rows.append([str(i), s["label"], s.get("acted_by_name") or s["approver_name"], when])
-    table = Table(rows, colWidths=[8 * mm, 38 * mm, 84 * mm, 40 * mm])  # = full 170 mm text width
+    widths = [8 * mm, 38 * mm, 84 * mm, 40 * mm]      # = full 170 mm text width
+    if instant:
+        checked = _ist(req.issued_at).strftime("%d-%m-%Y %H:%M")
+        rows = [["#", "Checked against college records", "Result", "Date & time (IST)"]] + [
+            [str(i), k["label"], "Passed", checked] for i, k in enumerate(req.auto["checks"], 1)]
+        widths = [8 * mm, 84 * mm, 38 * mm, 40 * mm]
+    table = Table(rows, colWidths=widths)
     table.setStyle(TableStyle([
         ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5),
         ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
@@ -255,7 +264,7 @@ def render_pdf(req: DocumentRequestModel) -> bytes:
     y -= th
     table.drawOn(c, 20 * mm, y)
 
-    # ── QR (left) and Principal's digital approval (right) ──
+    # ── QR (left) and the final approval (right) ──
     url = verify_url(req.verify_code)
     qr = QrCodeWidget(url)
     x0, y0, x1, y1 = qr.getBounds()
@@ -269,17 +278,27 @@ def render_pdf(req: DocumentRequestModel) -> bytes:
     c.drawString(20 * mm, qr_y - 4 * mm, "Scan to verify authenticity")
     c.drawString(20 * mm, qr_y - 8 * mm, f"Verification code: {req.verify_code}")
 
-    principal = req.steps[-1]
+    if instant:
+        r = req.auto["rule"]      # no person approved this one, so the certificate says so
+        line1, line2 = "Issued automatically under the college's automatic-issue rule,", f"switched on by {r['by_name']} ({r['by_role']}) on {_ist(r['at']).strftime('%d-%m-%Y')}"
+        title = "ISSUED AUTOMATICALLY"
+    else:
+        last = req.steps[-1]
+        line1 = f"Digitally approved by {last.get('acted_by_name') or last['approver_name']}"
+        line2 = f"on {_ist(last['acted_at']).strftime('%d-%m-%Y %H:%M')} IST"
+        title = SIGNATURE_TITLES.get(last["role"], last["label"].upper())
+        if last["role"] == "hod":
+            title += f", {(req.student or {}).get('department', '')}"
     c.setFillColor(colors.black)
     c.setFont("Helvetica-Oblique", 8.5)
-    c.drawRightString(W - 20 * mm, qr_y + 22 * mm, f"Digitally approved by {principal.get('acted_by_name') or principal['approver_name']}")
-    c.drawRightString(W - 20 * mm, qr_y + 17 * mm, f"on {_ist(principal['acted_at']).strftime('%d-%m-%Y %H:%M')} IST")
+    c.drawRightString(W - 20 * mm, qr_y + 22 * mm, line1)
+    c.drawRightString(W - 20 * mm, qr_y + 17 * mm, line2)
     c.setFont("Times-Bold", 13)
-    c.drawRightString(W - 20 * mm, qr_y + 8 * mm, "PRINCIPAL")
+    c.drawRightString(W - 20 * mm, qr_y + 8 * mm, title)
     c.setFont("Helvetica", 9)
     c.drawRightString(W - 20 * mm, qr_y + 3 * mm, COLLEGE_NAME.title().replace("Mvsr", "MVSR"))
 
-    draw_footer(c, "This document is digitally approved and does not require a physical signature.", f"Verify at {url}")
+    draw_footer(c, "This document is " + ("digitally issued" if instant else "digitally approved") + " and does not require a physical signature.", f"Verify at {url}")
 
     if req.pilot_run:
         # Generated pilot request: never a valid document, whatever the screens show

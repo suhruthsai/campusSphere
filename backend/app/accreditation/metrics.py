@@ -63,7 +63,7 @@ def _table(columns: list, rows: list) -> dict:
 
 def _session_source(c: "Ctx"):
     """The scope's recorded headcounts if any exist, else its simulated history (and which one it is)."""
-    logs = [l for l in c.db.query(ClassSessionLogModel).all() if l.timetable_entry_id in c.entry_ids]
+    logs = [l for l in c.db.query(ClassSessionLogModel).all() if l.timetable_entry_id in c.held_entries]
     recorded = [l for l in logs if l.source == "recorded"]
     return (recorded, "live") if recorded else (logs, "simulated")
 
@@ -75,9 +75,9 @@ class Ctx:
         self.db = db
         self.scope = scope
         self.now = datetime.utcnow()
-        self.entries = [e for e in db.query(TimetableEntryModel).filter(TimetableEntryModel.is_active == True).all()
-                        if scope.has(e.department)]
-        self.entry_ids = {e.id for e in self.entries}
+        # Classes removed from the timetable (is_active = False) still count for the attendance already marked
+        self.held_entries = {e.id: e for e in db.query(TimetableEntryModel).all() if scope.has(e.department)}
+        self.entries = [e for e in self.held_entries.values() if e.is_active]
         self.sections = {e.section for e in self.entries}
         # The whole pilot covers every room in the block; one programme covers the rooms its classes use
         used = {e.classroom_id for e in self.entries}
@@ -275,7 +275,7 @@ def attendance(c: Ctx) -> dict:
     # Marked class attendance (Attendance page) is the real record; headcounts are the fallback
     from backend.app.models.attendance import AttendanceMarkModel, AttendanceSessionModel
     from sqlalchemy import case, func
-    in_scope = AttendanceSessionModel.timetable_entry_id.in_(sorted(c.entry_ids))
+    in_scope = AttendanceSessionModel.timetable_entry_id.in_(sorted(c.held_entries))
     n_sessions = c.db.query(func.count(AttendanceSessionModel.id)).filter(in_scope).scalar() or 0
     if n_sessions:
         # Counted in SQL: loading ~100k mark rows as objects cost ~120 MB and ~10 s per request
@@ -297,7 +297,7 @@ def attendance(c: Ctx) -> dict:
     logs, status = _session_source(c)
     rates = [l.present / l.enrolled for l in logs if l.enrolled]
     by_dept = defaultdict(list)
-    entries = {e.id: e for e in c.entries}
+    entries = c.held_entries
     for l in logs:
         e = entries.get(l.timetable_entry_id)
         if e and l.enrolled:

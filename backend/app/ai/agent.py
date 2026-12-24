@@ -1,6 +1,7 @@
 """
 Mitra Agent: Mitra can act for a signed-in student, never on her own.
 
+  - my_attendance: the student's own attendance (plain questions are answered by records.py, without the AI);
   - my_requests: where each of the student's requests is (which desk, how long, which building);
   - document_options: what can be requested, the purposes to choose from and the details each needs;
   - prepare_document_request: checks a request exactly as the Services page would (profile complete,
@@ -17,20 +18,24 @@ from typing import Optional
 
 from fastapi import HTTPException
 from jose import JWTError, jwt
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
 from backend.app.models.campus import UserModel
-from backend.app.models.leaving import ExitModel
 from backend.app.models.services import DocumentRequestModel, StudentProfileModel
 from backend.app.student_services import workflow
-from backend.app.student_services.catalog import DOC_TYPES, NOC_DATED_PURPOSES, ROLE_LABELS, STEP_SLA_HOURS
+from backend.app.student_services.catalog import AUTO_DOCS, DOC_TYPES, NOC_DATED_PURPOSES, ROLE_LABELS, STEP_SLA_HOURS
 
 PROPOSAL_TYPE = "mitra_proposal"
 PROPOSAL_MINUTES = 15
-OPEN_STATUSES = ("awaiting_payment", "in_review", "processing")
 
 TOOLS = [
+    {"type": "function", "function": {
+        "name": "my_attendance",
+        "description": "The signed-in student's OWN attendance: overall and per subject, how many classes they can still miss or must "
+                       "attend. Takes no name or roll number: nobody else's attendance is available.",
+        "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "my_requests",
         "description": "The student's own document requests: status, which desk has it now and for how long, "
@@ -54,9 +59,14 @@ TOOLS = [
             "details": {"type": "object", "description": "Extra details the document needs, e.g. NOC: organization, "
                         "location, from_date, to_date (YYYY-MM-DD); 'Other' purpose: purpose_details; transcripts: "
                         "copies, delivery.", "additionalProperties": {"type": "string"}},
+            "parent_name": {"type": ["string", "null"], "description": "Only if this tool said it is missing: the father's or mother's name the student gave."},
+            "gender": {"type": ["string", "null"], "description": "Only if this tool said it is missing: male, female or other, as the student said."},
         }, "required": ["doc_type", "purpose"]}}},
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
+
+AUTO_NOTE = ("Checked automatically against college records first. Depending on the checks and the purpose it is issued at once, "
+             "or needs only the HOD, or goes Mentor, HOD, Principal. prepare_document_request says which.")
 
 PROMPT = """
 Questions about the documents students get through this app (bonafide, NOC, TC, conduct, MOI, provisional,
@@ -72,7 +82,9 @@ You can also ACT for this student (only them, only these actions):
   for optional ones (like location). Then call prepare_document_request.
   It does NOT submit: the student sees the request with a Confirm button. Never say you submitted, sent or applied;
   say what you prepared and ask them to tap Confirm. If it returns a problem (e.g. profile incomplete, already
-  requested), explain it simply and say how to fix it. Prepare at most one request per reply."""
+  requested), explain it simply and say how to fix it. If it says the parent's name or gender is missing, ask the
+  student for exactly that and never guess it. If the first desk is "Nobody: issued at once", say the certificate will
+  be ready to download as soon as they tap Confirm. Prepare at most one request per reply."""
 
 
 def _profile(db: Session, current: dict):
@@ -104,6 +116,9 @@ def my_requests(db: Session, current: dict) -> dict:
         elif r.status == "rejected":
             rej = next((st for st in r.steps or [] if st.get("status") == "rejected"), {})
             item["next"] = f"Rejected by the {rej.get('label', 'approver')}: {rej.get('remarks') or 'no reason given'}."
+        elif r.status == "revoked":
+            item["reason"] = (r.revoked or {}).get("reason") or "no reason given"
+            item["next"] = f"Cancelled by the college after it was issued: {item['reason']}. It is no longer valid."
         out.append(item)
     return {"requests": out}
 
@@ -115,12 +130,12 @@ def document_options(doc_type: Optional[str] = None) -> dict:
         "details": [{"key": f["key"], "label": f["label"], "required": f["required"], **({"options": f["options"]} if f.get("options") else {})}
                     for f in d["fields"]] + ([{"key": "purpose_details", "label": "Describe the purpose", "required": "when purpose is Other"}]),
         "dated_purposes": sorted(NOC_DATED_PURPOSES) if k == "noc" else [],
-        "fee_rupees": d["fee"], "approved_by": [ROLE_LABELS[r] for r in d["chain"]],
+        "fee_rupees": d["fee"], "approved_by": AUTO_NOTE if k in AUTO_DOCS else [ROLE_LABELS[r] for r in d["chain"]],
         "only_after_no_dues": d["needs_exit"] == "cleared",
     } for k, d in ((k, DOC_TYPES[k]) for k in keys)]}
 
 
-def _check(db: Session, current: dict, doc_type: str, purpose: str, details: dict):
+def _check(db: Session, current: dict, doc_type: str, purpose: str, details: dict, parent_name: str = "", gender: str = ""):
     """Run the Services page's checks without creating anything. Returns (body, info) or raises HTTPException."""
     from backend.app.api.v1.endpoints import services as S
 
@@ -135,57 +150,51 @@ def _check(db: Session, current: dict, doc_type: str, purpose: str, details: dic
         if len(match) != 1:
             raise HTTPException(status_code=422, detail=f"Purpose must be one of: {', '.join(doc['purposes'])}")
         purpose = match[0]
-    body = S.RequestIn(doc_type=doc_type, purpose=purpose, details={k: str(v) for k, v in (details or {}).items()})
-    user, profile = _profile(db, current)
-    if not S._profile_out(db, profile, user)["complete"]:
-        raise HTTPException(status_code=400, detail="The student's academic profile isn't complete: they must fill "
-                                                    "in year, section, roll number and parent's name on the Services page first.")
-    exit_rec = db.query(ExitModel).filter(ExitModel.user_id == user.id).first()
-    why_not = S._eligibility(doc_type, exit_rec)
-    if why_not:
-        raise HTTPException(status_code=400, detail=why_not)
-    body.details = S._validate_request(body)
-    open_same = db.query(DocumentRequestModel).filter(
-        DocumentRequestModel.student_id == user.id, DocumentRequestModel.doc_type == doc_type,
-        DocumentRequestModel.purpose == purpose, DocumentRequestModel.status.in_(OPEN_STATUSES)).first()
-    if open_same:
-        raise HTTPException(status_code=409, detail=f"They already have this request open ({open_same.ref_no}).")
     try:
-        steps = workflow.resolve_chain(db, profile, doc["chain"])
-    except workflow.ChainError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    fee = S._fees(db).get(doc_type, doc["fee"])
-    copies = int(body.details.get("copies", 1)) if doc.get("per_copy") else 1
-    return body, {"user": user, "profile": profile, "steps": steps, "amount": fee * copies}
+        body = S.RequestIn(doc_type=doc_type, purpose=purpose, details={k: str(v) for k, v in (details or {}).items()},
+                           parent_name=parent_name or None, gender=(gender or "").lower() or None)
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="Gender must be male, female or other, and the parent's name at most 100 letters.")
+    user, profile = _profile(db, current)
+    info = S.prepare_request(db, user, body)      # the Services page's own checks; nothing is created
+    body.details = info["details"]
+    missing = S.missing_personal(info["profile"], body)
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Ask the student for their {' and '.join(missing)} (asked only this once), then call this again with it.")
+    return body, {**info, "user": user}
 
 
 def prepare(db: Session, current: dict, args: dict, proposals: list) -> str:
     """The prepare_document_request tool: on success appends a proposal for the Confirm button."""
     try:
         body, info = _check(db, current, str(args.get("doc_type") or ""), str(args.get("purpose") or ""),
-                            args.get("details") if isinstance(args.get("details"), dict) else {})
+                            args.get("details") if isinstance(args.get("details"), dict) else {},
+                            str(args.get("parent_name") or ""), str(args.get("gender") or ""))
     except HTTPException as e:
         return json.dumps({"prepared": False, "problem": e.detail})
     if proposals:
         return json.dumps({"prepared": False, "problem": "One request at a time: a request is already waiting for the student's confirmation."})
     doc = DOC_TYPES[body.doc_type]
     profile, user = info["profile"], info["user"]
-    first = info["steps"][0]
+    steps, auto = info["steps"], info["auto"]
+    first = f"{steps[0]['label']} ({steps[0]['approver_name']})" if steps else "Nobody: issued at once"
     lines = [f"Purpose: {body.purpose}"]
     lines += [f"{f['label']}: {body.details[f['key']]}" for f in doc["fields"] if body.details.get(f["key"])]
     if body.details.get("purpose_details"):
         lines.append(f"Details: {body.details['purpose_details']}")
     lines.append(f"For: {user.name} · {profile.department} Year {profile.year}" + (f" · Section {profile.section}" if profile.section else ""))
-    lines.append("Approvals: " + " → ".join(s["label"] for s in info["steps"]))
+    lines.append("Approvals: " + (" → ".join(s["label"] for s in steps) or "none, issued as soon as you confirm"))
+    lines += [f"Needs a look: {c['note']}" for c in (auto or {}).get("checks", []) if not c["ok"]]
     token = jwt.encode({"typ": PROPOSAL_TYPE, "uid": current["sub"],
-                        "req": {"doc_type": body.doc_type, "purpose": body.purpose, "details": body.details},
+                        "req": {"doc_type": body.doc_type, "purpose": body.purpose, "details": body.details,
+                                "parent_name": body.parent_name, "gender": body.gender},
                         "exp": datetime.now(timezone.utc) + timedelta(minutes=PROPOSAL_MINUTES)},
                        settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     proposals.append({"token": token, "kind": "document_request", "title": doc["name"], "lines": lines,
-                      "fee": info["amount"], "first_desk": f"{first['label']} ({first['approver_name']})",
+                      "fee": info["amount"], "first_desk": first,
                       "counter": doc["counter_name"]})
     return json.dumps({"prepared": True, "submitted": False, "document": doc["name"], "purpose": body.purpose,
-                       "fee_rupees": info["amount"], "first_desk": first["label"],
+                       "fee_rupees": info["amount"], "first_desk": first, "why_this_route": (auto or {}).get("why"),
                        "next": "The student sees this request with a Confirm button. Say in one or two sentences what you "
                                "prepared" + (f" (fee Rs {info['amount']}, paid on the Services page after confirming)" if info["amount"] else "")
                                + " and ask them to tap Confirm. Do NOT say it is submitted."})
@@ -193,6 +202,13 @@ def prepare(db: Session, current: dict, args: dict, proposals: list) -> str:
 
 def run(db: Session, current: dict, name: str, args: dict, proposals: list) -> str:
     try:
+        if name == "my_attendance":
+            from backend.app.ai.records import my_report
+            keep = ("subject", "pct", "attended", "held", "can_miss", "need_for_target", "remaining", "best_possible_pct")
+            r = my_report(db, current)
+            return json.dumps(r if not r["ready"] else {
+                "target_pct": r["rules"]["target_pct"], "overall": {k: r["overall"].get(k) for k in keep[1:]},
+                "subjects": [{k: s.get(k) for k in keep} for s in r["subjects"]]}, ensure_ascii=False)
         if name == "my_requests":
             return json.dumps(my_requests(db, current), ensure_ascii=False, default=str)
         if name == "document_options":
@@ -203,7 +219,7 @@ def run(db: Session, current: dict, name: str, args: dict, proposals: list) -> s
         print(f"[mitra-agent] {name} failed: {e!r}")
         if db is not None:
             db.rollback()
-        return "Error: that didn't work just now. Tell the student to use the Services page instead."
+        return "Error: that didn't work just now. Tell the student to use the page for it in the menu instead."
     return f"Error: unknown tool '{name}'."
 
 

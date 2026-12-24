@@ -119,7 +119,7 @@ def _resolve(db: Session, ref: str, user_id: str) -> Optional[dict]:
 
 def _send(item: dict) -> Response:
     headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-               "Content-Disposition": f'inline; filename="{item["filename"].replace(chr(34), "")[:100]}"'}
+               "Content-Disposition": storage.content_disposition(item["filename"])}
     if "data" in item:
         return Response(item["data"](), media_type=item["content_type"], headers=headers)
     return storage.send(item["key"], item["content_type"], headers, missing_status=410,

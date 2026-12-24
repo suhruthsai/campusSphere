@@ -5,7 +5,8 @@ free and cannot make anything up. Mitra can read `speech` aloud.
 
   students: today's classes (now / next / first), substitutes, their requests (where each is waiting,
             what's ready or needs paying), an incomplete profile, pending no-dues;
-  faculty:  today's classes, substitutes, requests waiting for their approval (and how late).
+  faculty:  today's classes, substitutes, requests waiting for their approval (and how late);
+  HODs:     also requests stuck for 48 hours or more at another desk of their department.
 """
 from datetime import datetime, timedelta
 
@@ -14,9 +15,10 @@ from sqlalchemy.orm import Session
 from backend.app.ai import agent
 from backend.app.ai.campus_guide import PLACES
 from backend.app.core.campus_time import campus_now
+from backend.app.core.roles import user_roles
 from backend.app.models.leaving import ClearanceItemModel, ExitModel
 from backend.app.models.services import DocumentRequestModel, RosterEntryModel, StudentProfileModel
-from backend.app.student_services.catalog import STEP_SLA_HOURS
+from backend.app.student_services.catalog import ESCALATE_HOURS, STEP_SLA_HOURS
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 RECENT = timedelta(days=3)
@@ -78,10 +80,9 @@ def _classes(db: Session, current: dict, now: datetime) -> list:
                                + (f", then {len(upcoming) - 1} more." if len(upcoming) > 1 else ".")))
         elif not current_cls:
             items.append(_item("classes", "Your classes are over for today.", "muted"))
-    by_period = {(e["period_number"], e["section"]): e for e in today}
+    today_ids = {e["id"] for e in today}
     for s in data["substitutions_today"]:
-        e = by_period.get((s["period_number"], s["section"]))
-        if e:
+        if today_ids.intersection(s["entry_ids"]):
             items.append(_item("substitution", f"Period {s['period_number']} {s['subject_name']} is taken by "
                                f"{s['replacement_faculty_name']} today, instead of {s['original_faculty_name']}.", "warn"))
     return items
@@ -101,7 +102,7 @@ def _requests(db: Session, current: dict) -> list:
     summaries = {s["ref_no"]: s for s in agent.my_requests(db, current)["requests"]}   # the 10 latest
     reqs = db.query(DocumentRequestModel).filter(DocumentRequestModel.ref_no.in_(list(summaries))).all() if summaries else []
     utc_now = datetime.utcnow()
-    waiting, unpaid, ready, rejected, processing = [], [], [], [], []
+    waiting, unpaid, ready, rejected, processing, revoked = [], [], [], [], [], []
     for r in reqs:
         s = summaries[r.ref_no]
         changed = r.issued_at or r.updated_at or r.created_at
@@ -116,6 +117,8 @@ def _requests(db: Session, current: dict) -> list:
             ready.append(s["document"])
         elif r.status == "rejected" and recent:
             rejected.append(s)
+        elif r.status == "revoked" and utc_now - r.updated_at < RECENT:
+            revoked.append(s)
     items = []
     waiting.sort(key=lambda s: -(s.get("waiting_hours") or 0))
     for s in waiting[:2]:
@@ -129,6 +132,8 @@ def _requests(db: Session, current: dict) -> list:
         items.append(_item("request", f"Pay Rs {amount} on the Services page to start your {s['document']}.", "warn", "/services"))
     if ready:
         items.append(_item("request", f"Ready to download: {_names(ready)}.", "good", "/services"))
+    for s in revoked[:1]:
+        items.append(_item("request", f"Your {s['document']} was cancelled by the college: {s['reason'].rstrip('.')}.", "bad", "/services"))
     if rejected:
         s = rejected[0]
         items.append(_item("request", f"Not approved: {s['document']} ({s['next'].split(': ', 1)[-1].rstrip('.')})"
@@ -139,7 +144,7 @@ def _requests(db: Session, current: dict) -> list:
 def _student(db: Session, current: dict, now: datetime) -> list:
     items = []
     profile = db.query(StudentProfileModel).filter(StudentProfileModel.user_id == current["sub"]).first()
-    if not profile or not profile.year or not profile.section or not profile.roll_no or not profile.parent_name:
+    if not profile or not profile.year or not profile.section or not profile.roll_no:
         items.append(_item("profile", "Complete your profile on the Services page, so Mitra can request "
                            "certificates for you.", "warn", "/services"))
     items += _requests(db, current)
@@ -154,16 +159,28 @@ def _student(db: Session, current: dict, now: datetime) -> list:
 
 
 def _faculty(db: Session, current: dict) -> list:
-    waiting = [r for r in db.query(DocumentRequestModel).filter(DocumentRequestModel.status == "in_review").all()
-               if r.current_step < len(r.steps or []) and r.steps[r.current_step].get("approver_id") == current["sub"]]
-    if not waiting:
-        return []
-    now = datetime.utcnow()
-    ages = [(now - (r.step_since or r.created_at)).total_seconds() / 3600 for r in waiting]
-    late = sum(1 for a in ages if a >= STEP_SLA_HOURS)
-    text = (f"{len(waiting)} request{'s are' if len(waiting) != 1 else ' is'} waiting for your approval, "
-            f"the oldest for {_hours(max(ages))}." + (f" {late} {'are' if late != 1 else 'is'} past the 24-hour target." if late else ""))
-    return [_item("approvals", text, "warn" if late else "info", "/services/approvals")]
+    """The approver's own reminder, then (for an HOD) requests stuck at other desks of the department."""
+    now, own, stuck = datetime.utcnow(), [], []
+    departments = set(user_roles(db, current)["hod_departments"])
+    for r in db.query(DocumentRequestModel).filter(DocumentRequestModel.status == "in_review").all():
+        if r.current_step >= len(r.steps or []):
+            continue
+        step, age = r.steps[r.current_step], (now - (r.step_since or r.created_at)).total_seconds() / 3600
+        if step.get("approver_id") == current["sub"]:
+            own.append(age)
+        elif age >= ESCALATE_HOURS and ((r.student or {}).get("department") or "").upper() in departments:
+            stuck.append((age, step["label"], step["approver_name"]))
+    items = []
+    if own:
+        late = sum(1 for a in own if a >= STEP_SLA_HOURS)
+        text = (f"{len(own)} request{'s are' if len(own) != 1 else ' is'} waiting for your approval, "
+                f"the oldest for {_hours(max(own))}." + (f" {late} {'are' if late != 1 else 'is'} past the 24-hour target." if late else ""))
+        items.append(_item("approvals", text, "warn" if late else "info", "/services/approvals"))
+    if stuck:
+        age, label, name = max(stuck)
+        items.append(_item("stuck", f"{len(stuck)} request{'s have' if len(stuck) != 1 else ' has'} waited over {ESCALATE_HOURS} hours at another desk. "
+                           f"The longest is with {name} ({label}), {_hours(age)}.", "warn", "/services/approvals"))
+    return items
 
 
 def _notices(db: Session, current: dict) -> list:

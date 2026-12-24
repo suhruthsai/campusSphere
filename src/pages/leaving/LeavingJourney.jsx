@@ -233,7 +233,7 @@ export default function LeavingJourney() {
         </div>
       )}
 
-      {payment && <TestCheckout payment={payment} completeFn={leavingApi.completeTest} onDone={afterPayment} onClose={() => setPayment(null)} />}
+      {payment && <TestCheckout payment={payment} completeFn={leavingApi.completeTest} onDone={afterPayment} onClose={() => { setPayment(null); load(); }} />}
       {counter && <ServiceCounter counterId={counter} onClose={() => setCounter(null)} />}
     </PageTransition>
   );

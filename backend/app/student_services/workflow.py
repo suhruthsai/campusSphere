@@ -13,7 +13,7 @@ from backend.app.models.services import (
     ApproverAssignmentModel, DocumentRequestModel, StudentProfileModel,
 )
 from backend.app.student_services.catalog import (
-    CHAIN, COE_BUILDING, DOC_TYPES, ROLE_LABELS, STEP_SLA_HOURS, PRINCIPAL_BUILDING, department_building,
+    CHAIN, COE_BUILDING, DOC_TYPES, ESCALATE_HOURS, ROLE_LABELS, STEP_SLA_HOURS, PRINCIPAL_BUILDING, department_building,
 )
 
 
@@ -69,7 +69,7 @@ def _approver_id(db: Session, profile: StudentProfileModel, role: str):
 
 def resolve_chain(db: Session, profile: StudentProfileModel, roles: list | None = None) -> list:
     """The approvers for this student and document, or ChainError naming the first missing one."""
-    roles = roles or CHAIN
+    roles = CHAIN if roles is None else roles
     approver_ids = {role: _approver_id(db, profile, role) for role in roles}
     steps = []
     for role in roles:
@@ -167,6 +167,26 @@ def act(db: Session, req: DocumentRequestModel, current: dict, approve: bool, re
     flag_modified(req, "steps")
 
 
+def change_approver(req: DocumentRequestModel, user: UserModel, admin: dict) -> None:
+    """Hand the current step to someone else (its approver left or is away). The change is kept in the step's history,
+    and the new approver gets the full time for it."""
+    now = datetime.utcnow()
+    steps = [dict(s) for s in req.steps]
+    step = steps[req.current_step]
+    step["changes"] = (step.get("changes") or []) + [{
+        "from_id": step["approver_id"], "from_name": step["approver_name"], "to_id": user.id, "to_name": user.name,
+        "by_id": admin["sub"], "by_name": admin["name"], "at": now.isoformat()}]
+    step.update(approver_id=user.id, approver_name=user.name)
+    req.steps, req.step_since = steps, now
+    flag_modified(req, "steps")
+
+
+def revoke(req: DocumentRequestModel, current: dict, reason: str) -> None:
+    """Cancel an issued certificate: its PDF can't be downloaded any more and its QR code shows "not valid"."""
+    req.status = "revoked"
+    req.revoked = {"reason": reason.strip(), "by_id": current["sub"], "by_name": current["name"], "at": datetime.utcnow().isoformat()}
+
+
 def location_building(req: DocumentRequestModel) -> str:
     """Twin building where the request is right now (for the document token)."""
     if req.status != "in_review":   # awaiting payment, processing, approved, rejected, cancelled
@@ -207,6 +227,9 @@ def serialize(req: DocumentRequestModel, viewer: Optional[dict] = None) -> dict:
         "current_approver": current["approver_name"] if current else None,
         "waiting_hours": waiting_hours,
         "overdue": overdue,
+        "escalated": bool(waiting_hours and waiting_hours >= ESCALATE_HOURS),
+        "auto": req.auto,
+        "revoked": req.revoked,
         "location": location_building(req),
         "verify_code": req.verify_code if req.status == "approved" else None,
         "amount": req.amount or 0,

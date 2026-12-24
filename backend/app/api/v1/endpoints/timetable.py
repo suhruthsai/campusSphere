@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session
+from types import SimpleNamespace
 from typing import List, Optional
 from datetime import date, timedelta
 import io, csv
@@ -7,8 +8,12 @@ from backend.app.db.session import get_db
 from backend.app.core.security import get_current_user, get_optional_user, require_admin
 from backend.app.core.realtime import broadcast_timetable
 from backend.app.core.roles import sees_analytics
+from backend.app.core import substitutes as S
 from backend.app.core.campus_time import campus_now, campus_today, parse_campus_time
-from backend.app.models.campus import TimetableEntryModel, ClassroomModel, TimetableOverrideModel, TimetableAuditLogModel, SubstitutionModel
+from backend.app.models.attendance import AttendanceSessionModel
+from backend.app.models.campus import (
+    ClassSessionLogModel, ClassroomModel, TimetableAuditLogModel, TimetableEntryModel, TimetableOverrideModel,
+)
 from backend.app.schemas.campus import (
     TimetableEntryCreate, TimetableEntryUpdate, TimetableEntryOut,
     CurrentClassResponse, ConflictReport, ConflictItem,
@@ -146,17 +151,15 @@ def my_timetable(db: Session = Depends(get_db), current: dict = Depends(get_curr
                                                           TimetableEntryModel.is_active == True).all()
             label = fac.name
     entries.sort(key=lambda e: (e.day_of_week, e.period_number))
-    sections = {e.section for e in entries}
-    today = campus_today()
-    subs = [s for s in db.query(SubstitutionModel).filter(SubstitutionModel.date == today, SubstitutionModel.status == "active").all()
-            if s.section in sections or any(e.id for e in entries if e.faculty_id and e.faculty_id == s.original_faculty_id)]
+    # Today's substitutions, each with the classes it covers (a lab batch's substitute doesn't touch the other batch)
+    subs = [(s, ids) for s in S.active_on(db, campus_today()) if (ids := [e.id for e in entries if S.covers(s, e)])]
     rooms = {c.id: {"name": c.name, "building": c.building, "floor": c.floor} for c in db.query(ClassroomModel).all()}
     return {
         "label": label, "reason": reason,
         "entries": [TimetableEntryOut.model_validate(e).model_dump() | {"room": rooms.get(e.classroom_id)} for e in entries],
         "substitutions_today": [{"period_number": s.period_number, "section": s.section, "subject_name": s.subject_name,
                                  "original_faculty_name": s.original_faculty_name, "replacement_faculty_name": s.replacement_faculty_name,
-                                 "classroom_id": s.classroom_id} for s in subs],
+                                 "classroom_id": s.classroom_id, "entry_ids": ids} for s, ids in subs],
     }
 
 
@@ -183,26 +186,42 @@ def list_entries(
     rows = q.order_by(TimetableEntryModel.day_of_week, TimetableEntryModel.period_number).all()
     return rows if current else [hide_staff_entry(TimetableEntryOut.model_validate(r)) for r in rows]
 
+CLASS_FIELDS = ("day_of_week", "start_time", "end_time", "classroom_id", "faculty_id", "faculty_name", "section",
+                "batch", "subject_name", "is_active")
+
+
+def _clashes(db: Session, c, skip_id: Optional[int] = None) -> dict:
+    """The active classes that class `c` would clash with: {(kind, their id): message}. Used for adding and editing."""
+    found = {}
+    for x in db.query(TimetableEntryModel).filter(TimetableEntryModel.day_of_week == c.day_of_week,
+                                                  TimetableEntryModel.is_active == True).all():
+        if x.id == skip_id or not _overlaps(x.start_time, x.end_time, c.start_time, c.end_time):
+            continue
+        same_room = x.classroom_id == c.classroom_id
+        same_teacher = bool(x.faculty_id) and x.faculty_id == c.faculty_id
+        same_group = (x.section, x.batch or "") == (c.section, c.batch or "")
+        # Combined class: different sections taught together (same room, teacher and subject) is not a clash
+        if same_room and same_teacher and not same_group and x.subject_name.strip().lower() == c.subject_name.strip().lower():
+            continue
+        when = f"from {x.start_time} to {x.end_time}"
+        if same_room:
+            found["room", x.id] = f"Room conflict: {c.classroom_id} is already booked {when}"
+        if same_teacher:
+            found["faculty", x.id] = f"Faculty conflict: {c.faculty_name} is already teaching in {x.classroom_id} {when}"
+        other_batch = x.batch and c.batch and x.batch != c.batch
+        if x.section and x.section == c.section and not other_batch:
+            found["section", x.id] = f"Section conflict: Section {c.section} is already scheduled in {x.classroom_id} {when}"
+    return found
+
+
 @router.post("/", response_model=TimetableEntryOut)
 def create_entry(payload: TimetableEntryCreate, db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
     if not db.query(ClassroomModel).filter(ClassroomModel.id == payload.classroom_id).first():
         raise HTTPException(status_code=404, detail="Classroom not found")
 
-    # Conflict Detection (Room, Faculty, Section)
-    overlapping_entries = db.query(TimetableEntryModel).filter(
-        TimetableEntryModel.day_of_week == payload.day_of_week,
-        TimetableEntryModel.is_active == True
-    ).all()
-
-    for existing in overlapping_entries:
-        if _overlaps(existing.start_time, existing.end_time, payload.start_time, payload.end_time):
-            if existing.classroom_id == payload.classroom_id:
-                raise HTTPException(status_code=400, detail=f"Room conflict: {payload.classroom_id} is already booked from {existing.start_time} to {existing.end_time}")
-            if existing.faculty_id and payload.faculty_id and existing.faculty_id == payload.faculty_id:
-                raise HTTPException(status_code=400, detail=f"Faculty conflict: {payload.faculty_name} is already teaching in {existing.classroom_id} from {existing.start_time} to {existing.end_time}")
-            if existing.section == payload.section and existing.section != "":
-                if not (existing.batch and payload.batch and existing.batch != payload.batch):
-                    raise HTTPException(status_code=400, detail=f"Section conflict: Section {payload.section} is already scheduled in {existing.classroom_id} from {existing.start_time} to {existing.end_time}")
+    clash = next(iter(_clashes(db, payload).values()), None)
+    if clash:
+        raise HTTPException(status_code=400, detail=clash)
 
     entry = TimetableEntryModel(**payload.model_dump())
     db.add(entry)
@@ -233,6 +252,17 @@ def update_entry(entry_id: int, payload: TimetableEntryUpdate, db: Session = Dep
     }
 
     update_data = payload.model_dump(exclude_none=True)
+
+    # Refuse an edit that creates a clash. Clashes that were already there don't block it, or they could
+    # never be fixed one step at a time.
+    before = SimpleNamespace(**{k: getattr(entry, k) for k in CLASS_FIELDS})
+    after = SimpleNamespace(**{k: update_data.get(k, getattr(entry, k)) for k in CLASS_FIELDS})
+    if after.is_active:
+        already = _clashes(db, before, entry.id) if before.is_active else {}
+        clash = next((msg for key, msg in _clashes(db, after, entry.id).items() if key not in already), None)
+        if clash:
+            raise HTTPException(status_code=400, detail=clash)
+
     for k, v in update_data.items():
         setattr(entry, k, v)
 
@@ -261,19 +291,32 @@ def update_entry(entry_id: int, payload: TimetableEntryUpdate, db: Session = Dep
 @router.delete("/{entry_id}")
 def delete_entry(entry_id: int, db: Session = Depends(get_db), _admin: dict = Depends(require_admin)):
     entry = db.query(TimetableEntryModel).filter(TimetableEntryModel.id == entry_id).first()
-    if not entry:
+    if not entry or not entry.is_active:
         raise HTTPException(status_code=404, detail="Entry not found")
-    db.delete(entry)
+
+    # Attendance belongs to the class it was marked for, and deleting the row would delete it too. So a class
+    # with history is only hidden (is_active = False); one that was never held is really deleted.
+    marked = db.query(AttendanceSessionModel).filter(AttendanceSessionModel.timetable_entry_id == entry_id).count()
+    counted = db.query(ClassSessionLogModel).filter(ClassSessionLogModel.timetable_entry_id == entry_id).count()
+    classroom_id = entry.classroom_id
+    db.add(TimetableAuditLogModel(action="TIMETABLE_ENTRY_REMOVED", user=_admin["name"], details={
+        "entry_id": entry_id, "day_of_week": entry.day_of_week, "period_number": entry.period_number,
+        "section": entry.section, "batch": entry.batch, "classroom_id": classroom_id,
+        "subject_name": entry.subject_name, "faculty_name": entry.faculty_name, "attendance_sessions_kept": marked}))
+    if marked or counted:
+        entry.is_active = False
+    else:
+        db.delete(entry)
     db.commit()
-    return {"message": "Deleted"}
+    broadcast_timetable({"type": "TIMETABLE_UPDATED", "entry_id": entry_id, "classroom_id": classroom_id,
+                         "action": "entry_removed"})
+    return {"message": "Deleted", "attendance_sessions_kept": marked}
 
 
 def _with_changes(db: Session, entry, on_date: date) -> dict:
     """The entry as served on a date: an active substitution, else a date-range override, applied to a copy."""
     out = TimetableEntryOut.model_validate(entry).model_dump()
-    sub = db.query(SubstitutionModel).filter(
-        SubstitutionModel.classroom_id == entry.classroom_id, SubstitutionModel.period_number == entry.period_number,
-        SubstitutionModel.date == on_date, SubstitutionModel.status == "active").first()
+    sub = S.substitute_for(S.active_on(db, on_date), entry)
     if sub:
         out["faculty_id"] = sub.replacement_faculty_id or out["faculty_id"]
         out["faculty_name"] = sub.replacement_faculty_name

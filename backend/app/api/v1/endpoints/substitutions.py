@@ -81,6 +81,26 @@ def _require_manager(db: Session, current: dict, section: str) -> None:
         raise HTTPException(status_code=403, detail=f"You arrange substitutions for {', '.join(hod_of)} only")
 
 
+def _scheduled_class(db: Session, p: SubstitutionCreate) -> TimetableEntryModel:
+    """The timetable class being covered. The timetable, not the caller, says who teaches it, what and when."""
+    rows = db.query(TimetableEntryModel).filter(
+        TimetableEntryModel.is_active == True, TimetableEntryModel.day_of_week == p.date.weekday(),
+        TimetableEntryModel.period_number == p.period_number, TimetableEntryModel.classroom_id == p.classroom_id,
+        TimetableEntryModel.section == p.section,
+    ).order_by(TimetableEntryModel.id).all()
+    if not rows:
+        raise HTTPException(status_code=422, detail=f"{p.section} has no class in {p.classroom_id} on "
+                                                    f"{DAY_NAMES[p.date.weekday()]}, period {p.period_number}")
+    return next((e for e in rows if e.faculty_id and e.faculty_id == p.original_faculty_id), rows[0])
+
+
+def _replacement(db: Session, faculty_id: str) -> FacultyProfileModel:
+    f = db.query(FacultyProfileModel).filter(FacultyProfileModel.id == faculty_id, FacultyProfileModel.is_active == True).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Replacement faculty not found or inactive")
+    return f
+
+
 @router.post("/check-conflict", response_model=FacultyConflictResult)
 def check_faculty_conflict(
     payload: FacultyConflictCheckRequest,
@@ -186,13 +206,13 @@ def create_substitution(payload: SubstitutionCreate, db: Session = Depends(get_d
     payload.created_by = _admin["name"]
     if not db.query(ClassroomModel).filter(ClassroomModel.id == payload.classroom_id).first():
         raise HTTPException(status_code=404, detail="Classroom not found")
+    entry = _scheduled_class(db, payload)
+    payload.start_time, payload.end_time = entry.start_time, entry.end_time
+    payload.subject_id, payload.subject_name = entry.subject_id, entry.subject_name
+    payload.original_faculty_id, payload.original_faculty_name = entry.faculty_id, entry.faculty_name or "Not assigned"
 
     if payload.replacement_faculty_id:
-        if not db.query(FacultyProfileModel).filter(
-            FacultyProfileModel.id == payload.replacement_faculty_id,
-            FacultyProfileModel.is_active == True,
-        ).first():
-            raise HTTPException(status_code=404, detail="Replacement faculty not found or inactive")
+        payload.replacement_faculty_name = _replacement(db, payload.replacement_faculty_id).name
 
     existing = db.query(SubstitutionModel).filter(
         SubstitutionModel.classroom_id == payload.classroom_id,
@@ -276,7 +296,10 @@ def update_substitution(sub_id: int, payload: SubstitutionUpdate, db: Session = 
         raise HTTPException(status_code=400, detail="Cannot edit a cancelled substitution")
 
     new_fac_id = payload.replacement_faculty_id or sub.replacement_faculty_id
-    if new_fac_id and new_fac_id != sub.replacement_faculty_id:
+    if new_fac_id == sub.replacement_faculty_id:
+        payload.replacement_faculty_name = None if new_fac_id else payload.replacement_faculty_name   # their name isn't the caller's to change
+    else:
+        payload.replacement_faculty_name = _replacement(db, new_fac_id).name
         result = check_faculty_conflict(
             FacultyConflictCheckRequest(
                 replacement_faculty_id=new_fac_id,

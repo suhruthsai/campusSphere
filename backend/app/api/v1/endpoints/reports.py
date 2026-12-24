@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend.app.attendance import core as A
+from backend.app.core import substitutes as S
 from backend.app.core.roles import user_roles
 from backend.app.core.security import get_current_user
 from backend.app.db.session import get_db
@@ -60,8 +61,9 @@ def department_report(department: str = Query("IT", max_length=20), db: Session 
     if not sessions:
         return {"department": dept, "empty": True}
     first, last = min(s.date for s in sessions), max(s.date for s in sessions)
-    entries = {e.id: e for e in db.query(TimetableEntryModel).filter(TimetableEntryModel.is_active == True,  # noqa: E712
-                                                                      TimetableEntryModel.department == dept)}
+    # Classes removed from the timetable keep their attendance, so their times are still needed for "on time"
+    all_entries = {e.id: e for e in db.query(TimetableEntryModel).filter(TimetableEntryModel.department == dept)}
+    entries = {i: e for i, e in all_entries.items() if e.is_active}
     roster = db.query(RosterEntryModel).filter(RosterEntryModel.department == dept).all()
     sec_of = {r.roll_no: f"{dept}-{r.year}{r.section}" for r in roster if r.year and r.section}
 
@@ -115,7 +117,7 @@ def department_report(department: str = Query("IT", max_length=20), db: Session 
     teach = defaultdict(lambda: {"marked": 0, "on_time": 0, "late": 0, "subjects": set()})
     on_time_total = 0
     for s in sessions:
-        e = entries.get(s.timetable_entry_id)
+        e = all_entries.get(s.timetable_entry_id)
         end = A.class_end(e, s.date) - IST if e else None
         prompt = bool(end and s.marked_at and s.marked_at <= end + timedelta(hours=1))
         t = teach[s.marked_by_name or "—"]
@@ -125,16 +127,19 @@ def department_report(department: str = Query("IT", max_length=20), db: Session 
         on_time_total += prompt
     # Timetabled periods on teaching days that nobody marked: who should have (the substitute, if one was arranged)
     marked_keys = {(s.timetable_entry_id, s.date) for s in sessions}
-    subs = {(x.date, x.section, x.period_number): x.replacement_faculty_name for x in db.query(SubstitutionModel).filter(
-        SubstitutionModel.status == "active", SubstitutionModel.date >= first, SubstitutionModel.date <= last)}
+    subs = defaultdict(list)
+    for x in db.query(SubstitutionModel).filter(SubstitutionModel.status == "active", SubstitutionModel.date >= first,
+                                                SubstitutionModel.date <= last):
+        subs[x.date].append(x)
     unmarked = []
     for d in held_days:
         for e in entries.values():
             if e.day_of_week == d.weekday() and (e.id, d) not in marked_keys:
-                who = subs.get((d, e.section, e.period_number)) or e.faculty_name or "—"
+                sub = S.substitute_for(subs[d], e)
+                who = (sub and sub.replacement_faculty_name) or e.faculty_name or "—"
                 unmarked.append({"date": d.isoformat(), "period": e.period_number, "time": f"{e.start_time}–{e.end_time}",
                                  "section": e.section, "subject": e.subject_name, "batch": e.batch, "teacher": who,
-                                 "substitute": (d, e.section, e.period_number) in subs})
+                                 "substitute": bool(sub)})
                 teach[who]["missed"] = teach[who].get("missed", 0) + 1
     unmarked.sort(key=lambda u: (u["date"], u["period"]), reverse=True)
     teachers = sorted(({"name": k, "marked": v["marked"], "on_time": v["on_time"], "late": v["late"], "missed": v.get("missed", 0),

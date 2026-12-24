@@ -162,6 +162,11 @@ def complete_test_payment(payment_id: int, body: OutcomeIn, db: Session = Depend
         raise HTTPException(status_code=404, detail="Payment not found")
     if pay.status == "paid":
         raise HTTPException(status_code=400, detail="Already paid")
+    if body.outcome == "success" and P.dues_changed(db, pay):
+        pay.status = "failed"
+        db.commit()
+        raise HTTPException(status_code=409, detail="Your dues changed after you opened this payment, so nothing was "
+                                                    "charged. Close this and check the amount before paying")
     if pay.status == "failed":
         pay.status = "created"   # a failed attempt can be retried with the same order
     P.finish(db, pay, body.outcome == "success")

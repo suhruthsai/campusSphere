@@ -1,5 +1,5 @@
 // Shared bits for Student Services pages: status styles, time formatting, the approval timeline.
-import { Check, Clock3, X } from 'lucide-react';
+import { AlertTriangle, Check, Clock3, X } from 'lucide-react';
 
 export const DEPARTMENTS = ['CSE', 'CSIT', 'CSD', 'ECE', 'EEE', 'MECH', 'CIVIL', 'IT', 'S&H'];
 
@@ -9,6 +9,7 @@ export const STATUS = {
   processing: { label: 'Being prepared', cls: 'border-violet-400/40 bg-violet-500/10 text-violet-300' },
   approved:  { label: 'Ready',     cls: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
   rejected:  { label: 'Rejected',  cls: 'border-rose-400/40 bg-rose-500/10 text-rose-300' },
+  revoked:   { label: 'Cancelled by college', cls: 'border-rose-400/40 bg-rose-500/10 text-rose-300' },
   cancelled: { label: 'Withdrawn', cls: 'border-slate-400/30 bg-slate-500/10 text-slate-400' },
 };
 
@@ -51,13 +52,35 @@ export function whereNow(req) {
     const s = req.steps.find((x) => x.status === 'rejected');
     return `Rejected by ${s?.label || 'an approver'}`;
   }
+  if (req.status === 'revoked') return 'Cancelled by the college · no longer valid';
   if (req.status === 'cancelled') return 'Withdrawn';
   return `With ${req.current_label} · ${req.current_approver}`;
 }
 
-/** Five approval steps and the final "issued" step, left to right. */
+/** What the automatic checks found, and why the request took this route. warningsOnly: just the failed checks. */
+export function AutoChecks({ auto, warningsOnly = false }) {
+  const shown = (auto?.checks || []).filter((c) => !warningsOnly || !c.ok);
+  if (!auto || (warningsOnly && shown.length === 0)) return null;
+  return (
+    <div className="space-y-1 text-xs">
+      {!warningsOnly && <p className="text-slate-300">{auto.why}</p>}
+      <ul className="space-y-0.5">
+        {shown.map((c) => (
+          <li key={c.label} className={`flex items-start gap-1.5 ${c.ok ? 'text-slate-400' : 'text-amber-300'}`}>
+            {c.ok ? <Check size={13} className="mt-0.5 shrink-0 text-emerald-300" /> : <AlertTriangle size={13} className="mt-0.5 shrink-0" />}
+            <span>{c.ok ? c.label : c.note}{c.ok && c.note ? ` · ${c.note}` : ''}</span>
+          </li>
+        ))}
+      </ul>
+      {!warningsOnly && auto.notes?.map((n) => <p key={n} className="text-slate-400">{n}</p>)}
+    </div>
+  );
+}
+
+/** The approval steps (or the automatic check) and the final "issued" step, left to right. */
 export function RequestTimeline({ req, compact = false }) {
-  const steps = [...req.steps, { label: 'Issued', status: req.status === 'approved' ? 'approved' : 'pending', issued: true }];
+  const steps = [...req.steps, { label: 'Issued', status: req.status === 'approved' ? 'approved' : req.status === 'revoked' ? 'rejected' : 'pending', issued: true }];
+  if (req.auto?.route === 'instant') steps.unshift({ label: 'Automatic check', status: 'approved', acted_at: req.issued_at });
   if (req.amount > 0) steps.unshift({ label: `Fee ₹${req.amount}`, status: req.status === 'awaiting_payment' ? 'pending' : 'approved', fee: true });
   const offset = req.amount > 0 ? 1 : 0;
   return (
@@ -91,6 +114,11 @@ export function RequestTimeline({ req, compact = false }) {
           );
         })}
       </ol>
+      {req.revoked && (
+        <p className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          Cancelled by <b>{req.revoked.by_name}</b>, {fmtIst(req.revoked.at)}: {req.revoked.reason}
+        </p>
+      )}
       {req.status === 'rejected' && (() => {
         const s = req.steps.find((x) => x.status === 'rejected');
         return s ? (
