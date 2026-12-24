@@ -4,8 +4,10 @@ the indexed documents, PDF uploads (for files the crawler can't read, like Drive
 questions people ask Mitra, so missing answers show up.
 """
 import threading
+from datetime import datetime
 from typing import Optional
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -14,7 +16,7 @@ from backend.app.core.security import require_admin
 from backend.app.db.session import get_db
 from backend.app.knowledge import search, service
 from backend.app.knowledge.questions import QUESTIONS
-from backend.app.models.knowledge import KbAskedModel, KbChunkModel, KbDocumentModel
+from backend.app.models.knowledge import KbAnswerModel, KbAskedModel, KbChunkModel, KbDocumentModel
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
@@ -23,7 +25,47 @@ MAX_UPLOAD = 20 * 1024 * 1024
 
 @router.get("/status", summary="Documents, passages, last and next crawl")
 def kb_status(db: Session = Depends(get_db)):
-    return service.status(db)
+    s = service.status(db)
+    s["saved_answers"] = db.query(KbAnswerModel).count()
+    return s
+
+
+class AnswerIn(BaseModel):
+    reply: str = Field(..., min_length=5, max_length=900)
+
+
+def _answer(row: KbAnswerModel) -> dict:
+    return {"id": row.id, "question": row.question, "lang": row.lang, "reply": row.reply, "sources": row.sources or [], "times": row.times,
+            "pinned": bool(row.pinned), "by_name": row.by_name, "updated_at": row.updated_at,
+            "current": bool(row.pinned) or row.kb_version == search.current().version}
+
+
+@router.get("/answers", summary="Mitra's saved answers, most asked first")
+def kb_answers(q: Optional[str] = None, limit: int = 100, db: Session = Depends(get_db)):
+    query = db.query(KbAnswerModel)
+    if q:
+        query = query.filter(KbAnswerModel.question.ilike(f"%{q}%"))
+    return [_answer(r) for r in query.order_by(KbAnswerModel.times.desc(), KbAnswerModel.id.desc()).limit(max(1, min(limit, 300))).all()]
+
+
+@router.put("/answers/{answer_id}", summary="Correct a saved answer; it then stays until someone changes it")
+def kb_correct(answer_id: int, body: AnswerIn, db: Session = Depends(get_db), current: dict = Depends(require_admin)):
+    row = db.get(KbAnswerModel, answer_id)
+    if not row or len(body.reply.strip()) < 5:
+        raise HTTPException(status_code=404 if not row else 400, detail="No such answer." if not row else "Please write the answer.")
+    row.reply, row.pinned, row.by_name, row.updated_at = body.reply.strip(), True, current.get("name"), datetime.utcnow()
+    db.commit()
+    return _answer(row)
+
+
+@router.delete("/answers/{answer_id}", summary="Forget a saved answer; Mitra works it out again next time")
+def kb_forget(answer_id: int, db: Session = Depends(get_db)):
+    row = db.get(KbAnswerModel, answer_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="No such answer.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": answer_id}
 
 
 @router.post("/refresh", summary="Crawl the college website now (runs in the background)")

@@ -51,6 +51,11 @@ SUITES = {
     "paper_layouts": ["test_paper_layouts.py"],     # offline
     "obe_year": ["sim_obe_year.py"],
     "new_endpoints": ["sweep_new_endpoints.py"],    # in-process on a scratch copy; SIM_PG_URL for PostgreSQL                # a whole year simulated on a scratch copy of the database
+    "record_safety": ["test_record_safety.py"],     # in-process on a scratch copy
+    "auto_certificates": ["test_auto_certificates.py"],     # in-process on a scratch copy
+    "mitra_safety": ["test_mitra_safety.py"],               # in-process on a scratch copy, no real AI
+    "mitra_records": ["test_mitra_records.py"],             # in-process on a scratch copy, no real AI
+    "mitra_answers": ["test_mitra_answers.py"],             # in-process on a scratch copy, no real AI
     "password_reset": ["test_password_reset.py", DB, ENV],
 }
 

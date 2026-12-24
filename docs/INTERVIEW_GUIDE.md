@@ -65,11 +65,11 @@ The parked cars in the 3D campus are only scenery. If asked, say: "There are no 
 
 ### 30 seconds
 
-> CampusSphere is a web application for a college. Students, teachers, the HOD, the Principal and the office all use the same system. The main problem I picked is paperwork: to get a bonafide certificate, a student walks from desk to desk for signatures. In CampusSphere the student applies online, each approver clicks approve, and the student downloads a PDF with a QR code that anyone can check. It also has timetable, attendance, a 3D campus map and an AI assistant. I used React, FastAPI and a SQL database.
+> CampusSphere is a web application for a college. Students, teachers, the HOD, the Principal and the office all use the same system. The main problem I picked is paperwork: to get a bonafide certificate, a student walks from desk to desk for signatures. In CampusSphere the student applies online and the system checks the college records. A simple request can be issued at once, and an unusual one goes to the right people. The student downloads a PDF with a QR code that anyone can check. It also has timetable, attendance, a 3D campus map and an AI assistant. I used React, FastAPI and a SQL database.
 
 ### Add this for 2 minutes
 
-> The frontend is React. It calls REST APIs written in Python with FastAPI. Login uses JWT tokens, and the server checks permission on every protected request. The interesting part is the approval chain. It is not fixed in code for each student. The system finds that student's mentor, class in-charge, HOD and so on, and builds the chain when they apply. The assistant, Mitra, can prepare a request by chat, but only the student can confirm it.
+> The frontend is React. It calls REST APIs written in Python with FastAPI. Login uses JWT tokens, and the server checks permission on every protected request. The interesting part is the approval chain. It is not fixed in code for each student. The system checks the request first, then picks the shortest safe route: no approver, only the HOD, or mentor, HOD and Principal. It finds the real people for that student when they apply. The assistant, Mitra, can prepare a request by chat, but only the student can confirm it.
 
 **Be exact about usage.** Say "built for my college" or "a pilot with generated data". Say "used by the college" only if real people are using it today.
 
@@ -106,28 +106,41 @@ Deployment plan: Vercel (frontend), Render (backend), Neon (PostgreSQL). Before 
 
 **Two levels of role**
 - Account type: student, faculty, staff, admin.
-- Position: HOD, Principal, mentor, class in-charge. These are rows in the `approver_assignments` table, because one teacher can hold several positions and they change every year.
+- Position: HOD, Principal, class in-charge. These are rows in the `approver_assignments` table, because one teacher can hold several positions and they change every year. The mentor is saved in each student's profile.
 
 **Extra protection:** too many wrong passwords are blocked for a time; a password change cancels old tokens; there is no public sign-up.
 
 ### Module 2: Certificate approvals (your star story)
 
-**Files:** `student_services/catalog.py`, `student_services/workflow.py`, `student_services/pdf.py`, `api/v1/endpoints/services.py`
+**Files:** `student_services/autoissue.py`, `student_services/catalog.py`, `student_services/workflow.py`, `student_services/pdf.py`, `api/v1/endpoints/services.py`
 
 1. The student picks a certificate and a purpose.
-2. The server checks: profile complete? allowed? same request already open?
-3. `resolve_chain` finds the real approvers. For a bonafide: **mentor → class in-charge → AHOD → HOD → Principal**.
+2. The server checks: profile complete? allowed? same request already open? The parent's name and gender are asked only once.
+3. For a bonafide or NOC, `decide()` checks the college records and picks one of three routes (table below). Then `resolve_chain` finds the real approvers.
 4. The request is saved with `current_step = 0`.
 5. Only the person at the current step can approve (an admin can step in, and this is recorded). A rejection needs a reason.
 6. After the last approval the status becomes `approved`.
 7. The PDF is made with a QR code. The QR opens a public page that says if the document is valid.
 
-**Status flow:** `awaiting_payment` (only if there is a fee) → `in_review` → `approved`, or `rejected`, or `cancelled`. Exam Cell documents have one more stage, `processing`, before approval. This is called a **state machine**.
+| Route | When | Who approves |
+|---|---|---|
+| Instant | Everyday bonafide, every check passes, and the Principal has switched the rule on | Nobody. The PDF is ready in seconds |
+| One approval | NOC for a passport, an entrance exam or a hackathon of up to 3 days. Also an everyday bonafide while the rule is off, or if it has a fee | HOD |
+| Full check | Internship, part-time work, "Other", or **any failed check** | Mentor → HOD → Principal |
+
+**The checks:** on the roll list with the same name, year and section; not leaving the college; this certificate not issued already; and for an NOC, sensible dates and enough attendance (75%).
+
+**Status flow:** `awaiting_payment` (only if there is a fee) → `in_review` → `approved`, or `rejected`, or `cancelled` (by the student). A wrong certificate that was already issued becomes `revoked`, and its QR page says so. Exam Cell documents have one more stage, `processing`, before approval. This is called a **state machine**.
 
 **Good points to mention**
 - The nine document types are written as **data**, so most new certificates need a new entry, not new logic.
 - The student's details are **copied** into the request. If the profile changes later, the old certificate does not change.
 - If one person holds two steps in a row, one click completes both.
+- **A failed check never rejects the student.** It sends the request to people, with the reason shown.
+- **The rule starts off.** Only the Principal or an admin can switch it on, and the certificate names who did. It never says the Principal approved it personally.
+- The parent's name is left off an instant certificate if the college records don't have it, because only the student typed it.
+- An approver can approve several together. A request late by 24 hours is marked for the approver, and after 48 hours the HOD sees it too. These are messages inside the app, not emails.
+- TC and conduct certificates still need no-dues and people. Marks documents still go to the Exam Cell.
 
 ### Module 3: Timetable and substitutions
 
@@ -181,15 +194,47 @@ Example: 10:00–11:00 and 10:30–11:30 overlap. 10:00–11:00 and 11:00–12:0
 
 ### Module 6: Mitra, the AI assistant
 
-**Files:** `api/v1/endpoints/guide.py`, `ai/agent.py`, `knowledge/search.py`
+**Files:** `api/v1/endpoints/guide.py`, `ai/agent.py`, `knowledge/` (`documents.py` reads PDFs, `search.py` finds, `answers.py` keeps answers steady)
+
+**In one line:** "Mitra answers only from the college's own website and PDFs, shows the document and page, and gives the same answer every time."
 
 1. The user asks a question in English, Hindi or Telugu.
 2. The server sends it to an AI model on Groq with a list of **tools** the model may use.
 3. The model picks a tool, such as "search college information" or "my requests".
 4. **My server** runs the tool with that user's permissions and returns the result.
-5. The model writes the answer. There are at most 4 tool rounds.
+5. The model writes the answer. There are at most 5 tool rounds.
 
-**Search:** it uses **BM25**, which ranks pages by matching words. Rare words count more. It does not use a vector database.
+**The documents:** 336 website pages and 279 college PDFs. Each PDF is read page by page. Scanned pages are read with **OCR** (Tesseract). Words it can't read are marked `[unclear]`, so the AI can't guess them.
+
+**Search:** it uses **BM25**, which ranks passages by matching words. Rare words count more. A newer document beats an older one. It does not use a vector database. This way of answering (search first, then write from what was found) is called **RAG**.
+
+**Why the answer is the same every time:**
+
+1. The **server** searches first, so the same question starts from the same passages.
+2. The AI's randomness (temperature) is set to 0.
+3. The first checked answer is **saved**. The same question gets the saved answer until the documents change.
+4. Fees, placement and NIRF figures have a **fixed reply** in three languages, because the college's readable documents don't give them. She says so and gives the phone number.
+5. Before an answer is shown, the code checks that **every number and date in it is in the passages**. If not, the AI must correct it. If it is still wrong, she says she can't confirm it.
+
+Staff can see and correct saved answers on the page "Mitra's knowledge". Personal questions ("my attendance") are never saved.
+
+**Personal questions:**
+
+- "What is my attendance?": the **server** writes the reply itself, using the same calculation as the Attendance page. The AI is not used, so the number can't be wrong or change.
+- "What are my marks?": a fixed reply. The app doesn't show students their marks.
+- "What is Ravi's attendance?": refused, even for staff. The student comes only from the **login token**, never from a name or roll number typed in the chat.
+
+**Guardrails (what stops Mitra going wrong):**
+
+- **Role limits are on the server.** Each role is offered only its own tools. I tested with a fully tricked AI that asked for everything, and it got no other student's records.
+- **Someone in danger** (for example, talk of suicide): she always gives the free government helpline, Tele MANAS 14416, and 112. The AI is not involved.
+- **Invented numbers:** every number in an AI answer must come from the documents, the app's data or the chat. If not, she searches and tries once more, then says she couldn't confirm it.
+- **Privacy:** phone numbers, roll numbers, emails and students' full names are removed before a question is logged, and such answers are not saved. Some college pages list students' roll numbers; these are removed before Mitra reads the page.
+- **Off-topic requests** (write a program, an essay): politely refused, which also protects the free AI limit.
+
+**A true story to tell:** "While testing, a scanned NAAC letter had one unreadable word, the month. The AI filled in 'December' by itself. So I marked unreadable words and added a date check. Now it can't invent a date."
+
+**Weak point to know:** the check covers numbers and dates, not every word. Names can still be wrong if a scan was read wrongly. That is why the source and page are shown.
 
 **Safety:** Mitra cannot submit a request. It prepares one with a signed token that lasts 15 minutes. The student must tap Confirm, and then all the normal checks run again.
 
@@ -244,11 +289,11 @@ Example: 10:00–11:00 and 10:30–11:30 overlap. 10:00–11:00 and 11:00–12:0
 ## 8. The demo (5 minutes)
 
 1. **Student:** log in and show My Day. *(30 sec)*
-2. **Student:** apply for a bonafide. Point at the approval chain. *(1 min)*
-3. **Approver:** approve in a second browser window. *(1 min)*
+2. **Student:** apply for a bonafide. Point at "Who approves this" and the checks, then get the PDF. *(1 min)* The Principal must switch the rule on first, on the Approvals page.
+3. **Student, then HOD:** apply for an NOC for a passport, and approve it as the HOD in a second browser window. *(1 min)*
 4. **Student:** open an already approved certificate and scan its QR. *(1 min)*
 5. **3D campus:** click a building and show a route. *(1 min)*
-6. **Mitra:** ask one question you have tested. *(30 sec)*
+6. **Mitra:** ask "Who is the head of the IT department?" twice. Show that the answer is the same, and tap the source. *(30 sec)*
 
 Prepare before:
 - Use a request that **you** submitted and approved. Generated pilot certificates always show "not valid".
@@ -262,7 +307,7 @@ Prepare before:
 |---|---|---|
 | 1 | Run the project. Learn sections 3 and 4 | You can draw the architecture without looking |
 | 2 | Login and roles | You can explain what happens from clicking Login to seeing the dashboard |
-| 3 | Certificates: read `workflow.py` slowly | You can tell the full journey of one bonafide |
+| 3 | Certificates: read `autoissue.py` and `workflow.py` slowly | You can tell the full journey of one bonafide |
 | 4 | Timetable and attendance | You can write the overlap check and the attendance maths on paper |
 | 5 | 3D route and Mitra | You can do Dijkstra by hand on 5 points and explain tool calling |
 | 6 | Sections 6 and 7, answers out loud | Each answer takes under one minute |

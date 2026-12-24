@@ -16,13 +16,14 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.app.ai import agent, campus_guide, campus_tools, voice
+from backend.app.ai import agent, campus_guide, campus_tools, safety, voice
 from backend.app.api.v1.endpoints.ai import _groq
 from backend.app.core.campus_time import campus_now
 from backend.app.core.config import settings
 from backend.app.core.rate_limit import SlidingWindowLimiter, client_ip
 from backend.app.core.security import get_optional_user
 from backend.app.db.session import get_db
+from backend.app.knowledge import answers
 from backend.app.knowledge import search as kb_search
 from backend.app.models.knowledge import KbAskedModel
 
@@ -86,7 +87,12 @@ are college questions too: ALWAYS call search_college_info FIRST, before guide_w
 (availability, contact person and phone, timings, fees) into your reply or the arrival `say`. Only a pure "where
 is ..." / "take me to ..." / tour request may skip the search.
 Never invent offices, floors, timings, fees, numbers, procedures or people: if the tools don't say it, say you are
-not sure. Never guess where something is: walk only to a place the place list or a search result names for it
+not sure. You never have anyone's marks: say to check with the department or the Exam Branch. Never give or discuss
+another student's attendance, marks or records, whoever asks: you can only show a signed-in student their own.
+If someone may be in danger or very low, be kind and tell them to call Tele MANAS on 14416 (free, day and night), or
+112 in an emergency, and to tell a teacher or their family. You only help with this college: politely decline anything else
+(programs, essays, homework, general knowledge, news, medical or legal advice) and offer help with the college instead.
+Never guess where something is: walk only to a place the place list or a search result names for it
 (e.g. a page that says "computer centres" without saying which building means you don't know the building).
 Your text reply is what you say as you set off, e.g. "Come, I'll walk you to the Admin Office." /
 "चलिए, मैं आपको एडमिन ऑफिस तक ले चलती हूँ।" / "రండి, మిమ్మల్ని అడ్మిన్ ఆఫీస్‌కి తీసుకెళ్తాను.\""""
@@ -177,6 +183,8 @@ class Stop(BaseModel):
 
 class Source(BaseModel):
     title: str
+    page: Optional[int] = None  # the PDF page the passage is on
+    year: Optional[int] = None  # the year the document says it is for
     url: Optional[str] = None   # None for an uploaded document without a public link
 
 
@@ -221,23 +229,37 @@ def _stops(raw_args: str, lang: str) -> tuple[list, str]:
 
 
 ANSWERED_SCORE = kb_search.ANSWERED_SCORE
+# Answers built only from these are the same for everyone, so they can be saved (never live or personal data)
+SAVEABLE = {"search_college_info", "guide_walk", "place_info", "full_campus_tour", "building_info"}
 
 
-def _search(db: Session, query: str, lang: str, found: list) -> str:
+def _hits(query: str, asked: str) -> list:
+    """The best passages for the model's search and for the person's own words together, so a differently worded
+    search still brings the same passages."""
+    index, best = kb_search.current(), {}
+    for q in {query.strip(), asked.strip()} - {""}:
+        for h in index.search(q, k=7):
+            if h["id"] not in best or h["score"] > best[h["id"]]["score"]:
+                best[h["id"]] = h
+    return sorted(best.values(), key=lambda h: (-h["score"], h["id"]))[:7]
+
+
+def _search(db: Session, query: str, lang: str, found: list, asked: str = "") -> str:
     """Top passages for the model, numbered; logs the query so admins see what people ask."""
-    hits = kb_search.current().search(query, k=5) if query.strip() else []
+    hits = _hits(safety.hide_rolls(query), safety.hide_rolls(asked))      # nobody can be looked up by roll number
     found.extend(hits)
     top = hits[0]["score"] if hits else 0.0
     try:
-        db.add(KbAskedModel(question=query, lang=lang, top_score=top, answered=top >= ANSWERED_SCORE))
+        db.add(KbAskedModel(question=safety.scrub(db, query), lang=lang, top_score=top, answered=top >= ANSWERED_SCORE))
         db.commit()
     except Exception:  # noqa: BLE001 — logging must never break an answer
         db.rollback()
     if not hits:
         return json.dumps({"results": [], "note": "Nothing on the college website matches. Say so honestly."})
     return json.dumps({"rules": GROUNDING, "results": [
-        {"n": i + 1, "source": h["title"], "section": h.get("heading"), "type": h["kind"],
-         "text": h["text"][:900], "checked": (h.get("checked_at") or "")[:10]}
+        {"n": i + 1, "source": safety.hide_rolls(h["title"]), "section": safety.hide_rolls(h.get("heading")), "type": h["kind"],
+         "text": safety.hide_rolls(h["text"])[:1000], **({"year": h["year"]} if h.get("year") else {}),
+         **({"note": "read from a scan: [unclear] marks words that couldn't be read; never guess them, leave that detail out"} if h["kind"] == "scan" else {})}
         for i, h in enumerate(hits)]}, ensure_ascii=False)
 
 
@@ -247,18 +269,28 @@ GROUNDING = ("Use only facts written in these passages. Do not add steps, docume
              "college website doesn't have that information and suggest calling the college office; do not walk "
              "anywhere for it. If the exact thing asked for (e.g. 'audit reports') is not named in a passage, say first "
              "that the website doesn't have it, and only then mention a related document as 'you could also look at'. "
-             "Walk only when the place list or a passage says where it is.")
+             "Walk only when the place list or a passage says where it is. When passages disagree, use the one with the latest "
+             "year. When the answer comes from a document with a year, say the year; if that year is over, add that it may "
+             "have changed since. Copy numbers, names and dates exactly as written.")
 
 
-def _sources(found: list) -> list:
-    """Up to three distinct documents behind the answer (best first)."""
+def _sources(found: list, reply: str = "") -> list:
+    """Up to three distinct documents behind the answer: first the ones that contain what she said."""
     out, seen = [], set()
     best = max((h["score"] for h in found), default=0)
-    for h in sorted(found, key=lambda h: -h["score"]):
-        if h["url"] in seen or h["score"] < max(ANSWERED_SCORE * 0.6, best * 0.6):   # only the strong matches
+    said, idf = set(kb_search.tokens(reply)), kb_search.current().idf
+    support = [sum(idf.get(t, 0) for t in said & set(kb_search.tokens(h["text"][:1000]))) for h in found]
+    most = max(support, default=0)
+    for backing, h in sorted(zip(support, found), key=lambda x: (-round(x[0], 3), -x[1]["score"], x[1]["id"])):
+        strong = h["score"] >= max(ANSWERED_SCORE * 0.6, best * 0.6)
+        if h["url"] in seen or not (strong or backing == most > 0) or (reply.isascii() and backing < 0.4 * most):
             continue
         seen.add(h["url"])
-        out.append(Source(title=h["title"][:120], url=None if h["url"].startswith("upload://") else h["url"]))
+        page = h.get("page")
+        url = None if h["url"].startswith("upload://") else h["url"]
+        if url and page and url.lower().endswith(".pdf"):
+            url += f"#page={page}"                          # opens the PDF at the page the answer is on
+        out.append(Source(title=h["title"][:120], url=url, page=page, year=h.get("year")))
         if len(out) == 3:
             break
     return out
@@ -286,35 +318,88 @@ def _polish(reply: str, lang: str, walking: bool) -> str:
     return reply
 
 
+TIMETABLE = {"classes_now", "section_timetable", "faculty_timetable", "my_timetable"}
+
+
+def _unsupported(reply: str, evidence: list, used: set, found: list, proposals: list) -> list:
+    """Numbers and dates in the answer that nothing she was given contains, whether or not she searched."""
+    if proposals:
+        return []                     # the student checks the details on the card before confirming
+    wrong = answers.unsupported(reply, evidence)
+    if not found and used & TIMETABLE:
+        wrong = [w for w in wrong if not re.fullmatch(r"\d\d", w)]      # worked out from the clock: "in 25 minutes"
+    return wrong
+
+
 @router.post("/chat", response_model=GuideChatResponse, summary="Talk to Mitra; she may walk you somewhere")
 def guide_chat(req: GuideChatRequest, request: Request, db: Session = Depends(get_db),
                current: Optional[dict] = Depends(get_optional_user)):
-    if not settings.GROQ_API_KEY:
-        raise HTTPException(status_code=503, detail="The guide is not configured (GROQ_API_KEY missing on server).")
     if not current:
         visitor_chat_cap.check_and_hit("all", "Mitra is talking with a lot of visitors right now.")
     chat_limiter.check_and_hit(_key(request, current), "You're asking Mitra very quickly.")
 
     lang = req.lang if req.lang != "auto" else detect_lang(req.messages[-1].content)
+    question = req.messages[-1].content
+    fixed = safety.first_reply(db, current, question, lang) or answers.fixed_reply(db, question, lang)
+    if fixed:
+        return GuideChatResponse(reply=fixed["reply"], lang=lang, sources=fixed["sources"])
+    # A general question is answered the same for everyone: from the saved answer, else without the earlier chat or
+    # anything about the person asking, so that it can be saved
+    general = answers.standalone(question)
+    if general:
+        saved = answers.lookup(db, question, lang)
+        if saved:
+            return GuideChatResponse(reply=saved.reply, lang=lang, stops=saved.stops or [], sources=saved.sources or [])
+        req, current = req.model_copy(update={"messages": req.messages[-1:], "at": None}), None
+    if not settings.GROQ_API_KEY:
+        raise HTTPException(status_code=503, detail="The guide is not configured (GROQ_API_KEY missing on server).")
+
     tools = _tools(current)
     allowed = {t["function"]["name"] for t in tools}
     messages = [{"role": "system", "content": _prompt(current, lang, req.at)}] + [m.model_dump() for m in req.messages]
     stops: list = []
     found: list = []          # search results, in order (the sources shown under her answer)
     proposals: list = []      # requests she prepared for the student to confirm
+    used: set = set()         # the tools behind this answer
+    evidence: list = [m["content"] for m in messages]   # everything a number in the answer may come from
+    rechecked = False
+    if general and lang == "en-IN":
+        # The server searches first, so the same question always starts from the same passages (and needs one AI call
+        # instead of two). The other languages need the model to put the search into English
+        result = _search(db, question[:200], lang, found)
+        if found:
+            used.add("search_college_info")
+            evidence.append(result)
+            messages += [{"role": "assistant", "content": "", "tool_calls": [{"id": "search0", "type": "function", "function": {
+                              "name": "search_college_info", "arguments": json.dumps({"query": question[:200]})}}]},
+                         {"role": "tool", "tool_call_id": "search0", "content": result}]
 
-    for _ in range(4):
+    for _ in range(5):
         msg = _groq(messages, use_tools=True, tools=tools)
         calls = msg.get("tool_calls") or []
         if not calls:
             if not (msg.get("content") or "").strip():
                 break     # the model went quiet after its tools: ask for the spoken reply below
-            return GuideChatResponse(reply=_polish(msg.get("content") or "", lang, bool(stops)), lang=lang, stops=stops,
-                                     sources=_sources(found), proposals=proposals)
+            reply = _polish(msg.get("content") or "", lang, bool(stops))
+            wrong = _unsupported(" ".join([reply] + ([] if "full_campus_tour" in used else [s.say for s in stops])), evidence, used, found, proposals)
+            if wrong and not rechecked:
+                rechecked = True
+                messages += [{"role": "assistant", "content": msg["content"]}, {"role": "user", "content":
+                             f"Check: {', '.join(wrong[:6])} is not in the passages you were given. Answer my question again using only "
+                             "numbers and dates written there, without mentioning this check. If they don't have the answer, say so."
+                             + ("" if found else " Call search_college_info first.")}]
+                continue
+            if wrong:
+                return GuideChatResponse(reply=answers.NOT_SURE[lang], lang=lang, sources=_sources(found), proposals=proposals)
+            out = GuideChatResponse(reply=reply, lang=lang, stops=stops, sources=_sources(found, reply), proposals=proposals)
+            if general and used and used <= SAVEABLE and safety.scrub(db, question) == question:
+                answers.save(db, question, lang, reply, [s.model_dump() for s in out.stops], [s.model_dump() for s in out.sources])
+            return out
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         for call in calls:
             fn = call.get("function", {})
             name = fn.get("name")
+            used.add(name)
             if name not in allowed:
                 result = f"Error: tool '{name}' is not available."
             elif name == "guide_walk":
@@ -329,7 +414,7 @@ def guide_chat(req: GuideChatRequest, request: Request, db: Session = Depends(ge
                     args = json.loads(fn.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                result = _search(db, str(args.get("query", ""))[:200], lang, found)
+                result = _search(db, str(args.get("query", ""))[:200], lang, found, question if general and lang == "en-IN" else "")
             elif name in agent.NAMES:
                 try:
                     args = json.loads(fn.get("arguments") or "{}")
@@ -348,12 +433,15 @@ def guide_chat(req: GuideChatRequest, request: Request, db: Session = Depends(ge
                 except json.JSONDecodeError:
                     args = {}
                 result = campus_tools.run(db, current, name, args if isinstance(args, dict) else {})
+            evidence.append(result)
             messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": result})
 
     final = _groq(messages, use_tools=False)
     reply = (final.get("content") or "").strip() or (QUIET_REPLY["prepared" if proposals else "other"][lang])
+    if _unsupported(reply, evidence, used, found, proposals):
+        reply = answers.NOT_SURE[lang]
     return GuideChatResponse(reply=_polish(reply, lang, bool(stops)), lang=lang, stops=stops,
-                             sources=_sources(found), proposals=proposals)
+                             sources=_sources(found, reply), proposals=proposals)
 
 
 # Said when the model returns no words at all (rare), so Mitra never answers with silence

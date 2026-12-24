@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.app.ai import brief, campus_tools
+from backend.app.ai import brief, campus_tools, safety
 from backend.app.core.campus_time import campus_now
 from backend.app.core.config import settings
 from backend.app.db.session import get_db
@@ -57,24 +57,6 @@ def _guide_prompt(current: dict) -> str:
     who = {"student": "a student", "faculty": "a faculty member", "staff": "Admin Office staff", "admin": "the administrator"}
     return (GUIDE_PROMPT + f"\n\nNow: {now.strftime('%A %d %B %Y, %H:%M')} India time. Class periods: {campus_tools.PERIODS} "
             f"(Monday-Saturday). The user is {who.get(current.get('role'), 'a user')}.")
-
-# Student personas live on the server so clients can't inject arbitrary system prompts.
-STUDENT_PERSONAS = {
-    "student_0": ("Alex", "Computer Science", "Always talking about hackathons and coding in the dark."),
-    "student_1": ("Sam", "Mechanical Engineering", "Stressed about thermodynamics, drinks way too much coffee."),
-    "student_2": ("Jordan", "Architecture", "Constantly admiring the campus buildings and sketching in a notebook."),
-    "student_3": ("Casey", "Business", "Always pitching startup ideas to anyone who will listen."),
-    "student_4": ("Taylor", "Arts", "Very chill, loves sitting in the garden."),
-    "student_5": ("Sneha Reddy", "Civil Engineering", "Focused on structures and concrete mixtures, very practical."),
-    "student_6": ("Karthik Nair", "Science & Humanities", "Philosophical and loves talking about quantum physics."),
-    "student_7": ("Meera Joshi", "Computer Science", "Loves open source and is always looking for contributors."),
-}
-
-def _student_prompt(name: str, major: str, trait: str) -> str:
-    return f"""You are {name}, a student majoring in {major} at MVSR Engineering College.
-Your defining personality trait is: {trait}.
-You are currently walking around the campus. The user has just stopped to talk to you.
-Respond completely in character as this student. Keep your answers relatively brief (1-2 sentences max), as you are busy walking around. Do not act like an AI assistant."""
 
 TOOLS = campus_tools.TOOLS + [
     {
@@ -121,7 +103,6 @@ class ChatTurn(BaseModel):
 
 class AIChatRequest(BaseModel):
     messages: List[ChatTurn] = Field(..., min_length=1, max_length=20)
-    target: Optional[str] = None  # None = campus guide, otherwise a student persona id
 
 class AIAction(BaseModel):
     name: Literal["fly_to_building", "highlight_buildings"]
@@ -149,7 +130,7 @@ def _groq(messages: list, use_tools: bool, tools: Optional[list] = None, _retrie
     live = [m for m in models if _model_down_until.get(m, 0) < time.monotonic()] or models[:1]
     shortest = None
     for model in live:
-        body = {"model": model, "messages": messages, "temperature": 0.2}
+        body = {"model": model, "messages": messages, "temperature": 0, "seed": 7}   # as repeatable as the model allows
         if use_tools:
             body["tools"] = tools or TOOLS
         for attempt in range(3):
@@ -215,26 +196,24 @@ def morning_brief(db: Session = Depends(get_db), current: dict = Depends(get_cur
     return brief.build(db, current)
 
 
-@router.post("/chat", response_model=AIChatResponse, summary="Chat with the campus guide or a student persona")
+@router.post("/chat", response_model=AIChatResponse, summary="Chat with the campus guide")
 def ai_chat(req: AIChatRequest, db: Session = Depends(get_db), current: dict = Depends(get_current_user)):
     if not settings.GROQ_API_KEY:
         raise HTTPException(status_code=503, detail="AI assistant is not configured (GROQ_API_KEY missing on server).")
     ai_limiter.check_and_hit(current["sub"], "Too many AI requests.")
 
-    if req.target is None:
-        system, use_tools = _guide_prompt(current), True
-    else:
-        persona = STUDENT_PERSONAS.get(req.target)
-        if not persona:
-            raise HTTPException(status_code=404, detail="Unknown chat target.")
-        system, use_tools = _student_prompt(*persona), False
+    from backend.app.api.v1.endpoints.guide import detect_lang
+    question = req.messages[-1].content
+    fixed = safety.first_reply(db, current, question, detect_lang(question))
+    if fixed:
+        return AIChatResponse(reply=fixed["reply"])
 
-    messages = [{"role": "system", "content": system}] + [m.model_dump() for m in req.messages]
+    messages = [{"role": "system", "content": _guide_prompt(current)}] + [m.model_dump() for m in req.messages]
     actions: List[AIAction] = []
 
     # Minimal ReAct loop: let the model call tools, feed results back, then get the final reply.
     for _ in range(4):
-        msg = _groq(messages, use_tools)
+        msg = _groq(messages, use_tools=True)
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
             return AIChatResponse(reply=msg.get("content") or "", actions=actions)

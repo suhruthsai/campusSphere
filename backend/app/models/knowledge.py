@@ -2,7 +2,7 @@
 # (mvsrec.edu.in), split into searchable chunks, plus the crawl history and the questions people ask.
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
 
 from backend.app.db.session import Base
 
@@ -14,8 +14,8 @@ class KbDocumentModel(Base):
     id           = Column(Integer, primary_key=True, autoincrement=True)
     url          = Column(String, unique=True, nullable=False, index=True)   # canonical URL
     title        = Column(String, nullable=False)
-    kind         = Column(String, nullable=False)        # html | pdf | link (known by name and link only)
-    source       = Column(String, default="site", index=True)   # site | drive | upload (admin; kept by crawls)
+    kind         = Column(String, nullable=False)        # html | pdf | scan (read by OCR) | link (known by name and link only)
+    source       = Column(String, default="site", index=True)   # site | drive | college (PDFs CampusLocker keeps) | upload (admin; kept by crawls)
     content_hash = Column(String, nullable=False)
     text         = Column(Text, nullable=False)
     fetched_at   = Column(DateTime, default=datetime.utcnow)   # when the content last changed
@@ -59,3 +59,22 @@ class KbAskedModel(Base):
     top_score  = Column(Float, nullable=True)              # best search score: low = the site has no answer
     answered   = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class KbAnswerModel(Base):
+    """An answer Mitra gave from the documents, kept so the same question gets the same answer. No user is stored."""
+    __tablename__ = "kb_answers"
+
+    id         = Column(Integer, primary_key=True, autoincrement=True)
+    key        = Column(String, unique=True, nullable=False, index=True)   # language + the question without filler words
+    question   = Column(Text, nullable=False)
+    lang       = Column(String, nullable=False)
+    reply      = Column(Text, nullable=False)
+    stops      = Column(JSON, nullable=True)
+    sources    = Column(JSON, nullable=True)
+    kb_version = Column(String, nullable=True)              # the documents it came from: it lapses when they change
+    pinned     = Column(Boolean, default=False)             # corrected by staff: kept when the documents change
+    by_name    = Column(String, nullable=True)              # who corrected it
+    times      = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)

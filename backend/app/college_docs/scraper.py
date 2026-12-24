@@ -262,10 +262,13 @@ def refresh(say=print) -> dict | None:
         return None
     db = SessionLocal()
     try:
-        return Scraper(db, say=say).run()
+        stats = Scraper(db, say=say).run()
     finally:
         db.close()
         _running.release()
+    from backend.app.knowledge.documents import index_college_files
+    index_college_files(say=say)          # Mitra reads the new files too
+    return stats
 
 
 def last_run() -> datetime | None:

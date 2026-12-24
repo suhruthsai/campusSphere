@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 
 from backend.app.db.session import SessionLocal
 from backend.app.knowledge import search
-from backend.app.knowledge.crawler import Crawler, Fetched, pdf_to_text
+from backend.app.knowledge.crawler import Crawler, Fetched
+from backend.app.knowledge.documents import as_text, index_college_files, ocr_ready, read_pdf
 from backend.app.models.knowledge import KbChunkModel, KbCrawlModel, KbDocumentModel
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)   # malformed PDFs are common and not our problem
@@ -57,12 +58,15 @@ def _hash(doc: Fetched) -> str:
     return hashlib.sha256(f"{doc.title}\n{doc.text}".encode()).hexdigest()
 
 
-def store(db, doc: Fetched, source: str | None = None) -> bool:
+def store(db, doc: Fetched, source: str | None = None, digest: str | None = None) -> bool:
     """Insert or update one document; returns True when its content was new or changed."""
-    digest = _hash(doc)
+    digest = digest or _hash(doc)
     row = db.query(KbDocumentModel).filter(KbDocumentModel.url == doc.url).first()
     now = datetime.utcnow()
-    if row and row.content_hash == digest:
+    if row and row.source in ("upload", "college") and source is None:
+        row.checked_at = now              # the crawler only knows its name; keep the text we read
+        return False
+    if row and row.content_hash == digest and row.title == doc.title[:300]:
         row.checked_at = now
         return False
     if row is None:
@@ -137,11 +141,12 @@ def refresh(trigger: str = "admin", max_docs: int | None = None) -> dict:
 
 def add_upload(db, filename: str, data: bytes, title: str, link: str | None) -> KbDocumentModel:
     """An admin-uploaded PDF (e.g. the fee structure from Drive): searchable, kept across crawls."""
-    pdf_title, text = pdf_to_text(data)
-    if len(text) < 40:
-        raise ValueError("This PDF has no readable text (it may be a scan).")
+    got = read_pdf(data)
+    text = as_text(got["pages"])
+    if sum(len(t) for _, t in got["pages"]) < 40:
+        raise ValueError("This PDF has no readable text." if ocr_ready() else "This PDF is a scan, and this server can't read scans.")
     url = link or f"upload://{re.sub(r'[^A-Za-z0-9._-]+', '_', filename)}"
-    store(db, Fetched(url, title or pdf_title or filename, "pdf", text), source="upload")
+    store(db, Fetched(url, title or got["title"] or filename, "scan" if got["scanned"] else "pdf", text), source="upload")
     db.commit()
     search.rebuild(db)
     return db.query(KbDocumentModel).filter(KbDocumentModel.url == url).first()
@@ -177,6 +182,10 @@ def start_background(crawl: bool = True):
         if not crawl:
             return
         time.sleep(90)   # let the server finish starting (and a restarting dev server settle) before crawling
+        try:
+            index_college_files()
+        except Exception as e:  # noqa: BLE001
+            print(f"[knowledge] reading the college PDFs failed: {e}")
         while True:
             db = SessionLocal()
             try:

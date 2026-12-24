@@ -9,21 +9,21 @@ import { btnGhost, btnPrimary, inputCls, labelCls } from '../../components/servi
 import { knowledgeApi } from '../../utils/api.js';
 
 const when = (iso) => (iso ? new Date(`${iso}`.endsWith('Z') ? iso : `${iso}Z`).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-const SOURCE = { site: 'Website page', drive: 'Drive file (name + link)', upload: 'Uploaded PDF' };
-const KIND = { html: 'page', pdf: 'PDF', link: 'name + link only' };
+const SOURCE = { site: 'Website page', drive: 'Drive file (name + link)', college: 'College PDF', upload: 'Uploaded PDF' };
+const KIND = { html: 'page', pdf: 'PDF', scan: 'scan, read by OCR', link: 'name + link only' };
 
 function Status({ status, onRefresh, busy }) {
   const docs = status?.documents || {};
   const last = status?.last_crawl;
   return (
-    <section className="grid gap-3 sm:grid-cols-4">
-      {[['Website pages', docs.site || 0], ['Drive files listed', docs.drive || 0], ['Uploaded PDFs', docs.upload || 0], ['Searchable passages', status?.chunks || 0]].map(([k, v]) => (
+    <section className="grid gap-3 sm:grid-cols-5">
+      {[['Website pages', docs.site || 0], ['College PDFs read', docs.college || 0], ['Drive files listed', docs.drive || 0], ['Uploaded PDFs', docs.upload || 0], ['Searchable passages', status?.chunks || 0]].map(([k, v]) => (
         <div key={k} className="rounded-xl border border-white/5 bg-white/[0.03] px-4 py-3">
           <p className="text-xs text-slate-400">{k}</p>
           <p className="font-display text-2xl font-bold text-white">{v.toLocaleString('en-IN')}</p>
         </div>
       ))}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/5 px-4 py-3 sm:col-span-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/5 px-4 py-3 sm:col-span-5">
         <div className="text-sm text-slate-300">
           {status?.running ? <span className="text-cyan-300">Crawling the college website now…</span>
             : last ? <>Last crawl <b className="text-white">{when(last.finished_at || last.started_at)}</b> ({last.trigger}):{' '}
@@ -59,7 +59,7 @@ function TestSearch() {
           {hits.map((h) => (
             <li key={h.id} className="rounded-xl border border-white/5 px-4 py-2.5">
               <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
-                {h.title}{h.heading && <span className="text-xs font-normal text-slate-400">› {h.heading}</span>}
+                {h.title}{h.year && <span className="text-xs font-normal text-slate-400">({h.year})</span>}{h.heading && <span className="text-xs font-normal text-slate-400">› {h.heading}</span>}
                 <span className="text-xs font-normal text-slate-500">score {h.score}</span>
                 {!h.url.startsWith('upload://') && <a href={h.url} target="_blank" rel="noopener noreferrer" className="text-cyan-300" aria-label="Open source"><ExternalLink size={12} /></a>}
               </p>
@@ -99,8 +99,8 @@ function UploadPdf({ onDone }) {
     <section className="space-y-3 pt-4">
       <h2 className="section-title">Add a document</h2>
       <p className="text-sm text-slate-400">
-        Google Drive files linked from the website (fee structure, notices, brochure) can't be read by the crawler, and scanned
-        notices have no text. Download an important one and upload it here so Mitra can answer from it. Paste its Drive link so
+        Google Drive files linked from the website (fee structure, placements, NIRF, notices) can&apos;t be read by the crawler.
+        Download an important one and upload it here so Mitra can answer from it. Put the year in the title. Paste its Drive link so
         people can open the original.
       </p>
       <form onSubmit={submit} className="grid gap-3 rounded-xl border border-white/5 p-4 sm:grid-cols-2">
@@ -136,6 +136,57 @@ function Asked() {
             <li key={r.question} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
               <span className="text-slate-200">{r.question}</span>
               <span className="shrink-0 text-xs text-slate-400">{r.times}× · last {when(r.last_asked)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const LANG = { 'en-IN': 'English', 'hi-IN': 'Hindi', 'te-IN': 'Telugu' };
+
+/** The answers Mitra has given and repeats. Staff can correct one, or make her work it out again. */
+function SavedAnswers() {
+  const [rows, setRows] = useState(null);
+  const [q, setQ] = useState('');
+  const [edit, setEdit] = useState(null);     // { id, reply }
+  const [error, setError] = useState('');
+  const load = useCallback(() => knowledgeApi.answers(q).then(setRows).catch((e) => { setRows([]); setError(e.message); }), [q]);
+  useEffect(() => {
+    const t = setTimeout(load, 250);
+    return () => clearTimeout(t);
+  }, [load]);
+  const act = async (work) => {
+    setError('');
+    try { await work(); setEdit(null); await load(); } catch (e) { setError(e.message); }
+  };
+  return (
+    <section className="space-y-3 pt-4">
+      <h2 className="section-title">Saved answers</h2>
+      <p className="text-sm text-slate-400">Mitra repeats these word for word. They are worked out again when the documents change, except the ones you correct: those stay.</p>
+      <input className={`${inputCls} max-w-xs`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search questions" aria-label="Search saved answers" />
+      {error && <p className="text-sm text-rose-300">{error}</p>}
+      {!rows ? <p className="text-sm text-slate-400">Loading…</p> : rows.length === 0 ? <p className="text-sm text-slate-400">No saved answers yet.</p> : (
+        <ul className="divide-y divide-white/5 rounded-xl border border-white/5">
+          {rows.map((r) => (
+            <li key={r.id} className="space-y-1.5 px-4 py-3">
+              <p className="text-sm font-semibold text-white">{r.question}</p>
+              {edit?.id === r.id ? (
+                <div className="space-y-2">
+                  <textarea className={inputCls} rows={3} maxLength={900} value={edit.reply} onChange={(e) => setEdit({ id: r.id, reply: e.target.value })} aria-label="Correct answer" />
+                  <div className="flex gap-2">
+                    <button className={btnPrimary} disabled={edit.reply.trim().length < 5} onClick={() => act(() => knowledgeApi.correct(r.id, edit.reply))}>Save correction</button>
+                    <button className={btnGhost} onClick={() => setEdit(null)}>Cancel</button>
+                  </div>
+                </div>
+              ) : <p className="text-sm text-slate-300">{r.reply}</p>}
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                <span>{LANG[r.lang]} · given {r.times}×{r.pinned ? ` · corrected by ${r.by_name || 'staff'}` : r.current ? '' : ' · documents changed, will be worked out again'}</span>
+                {r.sources[0] && <span className="truncate">From{r.sources[0].page ? ` page ${r.sources[0].page} of` : ''}: {r.sources[0].title}</span>}
+                {edit?.id !== r.id && <button className="text-cyan-300 hover:underline" onClick={() => setEdit({ id: r.id, reply: r.reply })}>Correct</button>}
+                <button className="text-rose-300 hover:underline" onClick={() => { if (window.confirm('Forget this answer? Mitra will work it out again next time.')) act(() => knowledgeApi.forget(r.id)); }}>Forget</button>
+              </div>
             </li>
           ))}
         </ul>
@@ -209,12 +260,13 @@ export default function KnowledgeBase() {
     <PageTransition className="mx-auto min-h-screen max-w-5xl space-y-4 px-4 pb-20 pt-28 sm:px-6">
       <DashboardHeading eyebrow="Mitra · college knowledge" title="What Mitra knows about the college." />
       <p className="text-sm text-slate-400">
-        Mitra answers college questions only from the official website (mvsrec.edu.in), crawled automatically every week, and the
-        documents uploaded here. Each answer shows its source.
+        Mitra answers college questions only from the official website (mvsrec.edu.in), crawled automatically every week, the PDFs
+        it hosts, and the documents uploaded here. Each answer shows its source.
       </p>
       <Status status={status} onRefresh={refresh} busy={busy} />
       <TestSearch />
       <UploadPdf onDone={() => { loadStatus(); setReloadKey((k) => k + 1); }} />
+      <SavedAnswers />
       <Asked />
       <Documents reloadKey={reloadKey} />
     </PageTransition>

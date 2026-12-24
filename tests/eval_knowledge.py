@@ -7,6 +7,7 @@ backend/app/knowledge/questions.py, a hit means one of the top-k passages (title
 contains one of the question's expected words. Prints the hit rate per audience, the misses, and the
 best-score spread used to tune ANSWERED_SCORE in the guide."""
 import argparse
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from backend.app.db.session import SessionLocal  # noqa: E402
 from backend.app.knowledge import search  # noqa: E402
-from backend.app.knowledge.questions import QUESTIONS  # noqa: E402
+from backend.app.knowledge.questions import FACTS, QUESTIONS  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--k", type=int, default=3)
@@ -64,3 +65,12 @@ if args.show_misses:
     print("\nMisses:")
     for audience, q, exp, titles in misses:
         print(f"- [{audience}] {q}\n    expected {exp}; got {titles}")
+
+# The strict part: the exact fact (a name, number or date) must be in ONE passage Mitra is given
+strict = [(q, ps, index.search(q, k=7)) for q, ps in FACTS]
+wrong = [(q, [h["title"][:60] for h in found[:3]]) for q, ps, found in strict
+         if not any(all(re.search(p, f"{h['title']} {h['text'][:1000]}", re.I) for p in ps) for h in found)]
+print(f"\nexact facts     {len(FACTS) - len(wrong)}/{len(FACTS)}  {100 * (len(FACTS) - len(wrong)) / len(FACTS):.1f}%")
+for q, titles in wrong:
+    print(f"- {q}: got {titles}")
+sys.exit(1 if len(wrong) > 0.05 * len(FACTS) or hits < 0.95 * total else 0)

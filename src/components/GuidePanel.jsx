@@ -37,6 +37,9 @@ const GREETING = {
 
 const MAX_HISTORY = 10;
 
+// " · page 4 · 2025", for a source that is a PDF with a known page or year
+const sourceNote = (src) => `${src.page ? ` · page ${src.page}` : ''}${src.year && !src.title.includes(String(src.year)) ? ` · ${src.year}` : ''}`;
+
 export default function GuidePanel({ defaultOpen = false }) {
   const { user } = useAuth();
   const open = useCampusStore((s) => s.guideOpen);
@@ -143,9 +146,10 @@ export default function GuidePanel({ defaultOpen = false }) {
     setProposal(msgIndex, pr.token, { state: 'sending', error: null });
     try {
       const req = await guideApi.confirm(pr.token);
-      setProposal(msgIndex, pr.token, { state: 'done', ref: req.ref_no });
+      setProposal(msgIndex, pr.token, { state: 'done', ref: req.ref_no, issued: req.status === 'approved' });
       const line = req.status === 'awaiting_payment'
         ? `Done. Your ${req.doc_name} request is ${req.ref_no}. Pay Rs ${req.amount} on the Services page to start the approvals.`
+        : req.status === 'approved' ? `Done. Your ${req.doc_name} is ready now. Download it on the Services page.`
         : `Done. Your ${req.doc_name} request is ${req.ref_no}, and it's with your ${req.current_label} now. I'll keep track of it for you.`;
       setMessages((m) => [...m, { role: 'mitra', text: line }]);
       useCampusStore.getState().setGuideBubble(line);
@@ -328,12 +332,12 @@ export default function GuidePanel({ defaultOpen = false }) {
                       {m.sources.map((src) => (src.url ? (
                         <a key={src.url} href={src.url} target="_blank" rel="noopener noreferrer"
                           className="inline-flex max-w-full items-center gap-1 rounded-md border border-cyan-300/20 bg-cyan-300/5 px-1.5 py-0.5 text-[10px] text-cyan-200 transition hover:bg-cyan-300/15"
-                          title={`Source: ${src.title}`}>
-                          <FileText size={10} className="shrink-0" /><span className="truncate">{src.title}</span><ExternalLink size={9} className="shrink-0 opacity-70" />
+                          title={`Source: ${src.title}${sourceNote(src)}`}>
+                          <FileText size={10} className="shrink-0" /><span className="truncate">{src.title}</span>{sourceNote(src) && <span className="shrink-0 opacity-80">{sourceNote(src)}</span>}<ExternalLink size={9} className="shrink-0 opacity-70" />
                         </a>
                       ) : (
                         <span key={src.title} className="inline-flex max-w-full items-center gap-1 rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
-                          <FileText size={10} className="shrink-0" /><span className="truncate">{src.title}</span>
+                          <FileText size={10} className="shrink-0" /><span className="truncate">{src.title}</span>{sourceNote(src) && <span className="shrink-0 opacity-80">{sourceNote(src)}</span>}
                         </span>
                       )))}
                     </span>
@@ -468,7 +472,7 @@ function ProposalCard({ pr, onConfirm, onCancel }) {
       </span>
       {pr.error && <span className="mt-1 block text-[11px] text-rose-300">{pr.error}</span>}
       {done ? (
-        <span className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><Check size={12} /> Submitted · {pr.ref}</span>
+        <span className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-emerald-300"><Check size={12} /> {pr.issued ? 'Issued: download it on the Services page' : 'Submitted'} · {pr.ref}</span>
       ) : pr.state === 'cancelled' ? (
         <span className="mt-2 block text-[11px] text-slate-400">Not submitted.</span>
       ) : (
