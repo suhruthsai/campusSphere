@@ -2,7 +2,7 @@
 // substitutions, recent requests and quick actions. All numbers come from the API (nothing is made up).
 import {
   Activity, AlertTriangle, Bell, BookOpen, Building2, CalendarDays, Box, GraduationCap, ShieldCheck,
-  Users, UserCheck, Zap, BarChart3, Droplets, Wind, Layers,
+  Users, UserCheck, Zap, BarChart3, Droplets, Wind, Layers, DatabaseBackup,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
@@ -14,7 +14,7 @@ import HeroBanner from '../../components/ui/HeroBanner.jsx';
 import Panel, { PanelNote } from '../../components/ui/Panel.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
-  authApi, buildingsApi, announcementsApi, classroomsApi, servicesApi, substitutionsApi, timetableApi,
+  authApi, backupsApi, buildingsApi, announcementsApi, classroomsApi, servicesApi, substitutionsApi, timetableApi,
 } from '../../utils/api.js';
 import { istNow, liveSessionsByBuilding } from '../../components/three/twinExtras.js';
 import { StatusBadge, fmtIst, whereNow } from '../../components/services/requestUi.jsx';
@@ -252,7 +252,25 @@ export default function AdminDashboard() {
         <QuickActions items={quickActions} delay={0.35} />
         <ExploreCard />
       </div>
+      <BackupNote />
     </PageTransition>
+  );
+}
+
+/** One line saying when the database was last backed up; amber when it is more than two days ago. */
+export function BackupNote() {
+  const [info, setInfo] = useState(null);
+  useEffect(() => { backupsApi.status().then(setInfo).catch(() => {}); }, []);
+  if (!info) return null;
+  const last = info.last_good;
+  const old = !last || Date.now() - new Date(`${last.finished_at}Z`) > 2 * 24 * 3600 * 1000;
+  return (
+    <p className={`mt-5 flex items-center gap-2 text-xs ${old ? 'text-amber-500' : ''}`} style={old ? undefined : { color: 'var(--text-3)' }}>
+      <DatabaseBackup size={14} aria-hidden="true" />
+      {last
+        ? `Database backup: ${fmtIst(last.finished_at)} · ${last.rows.toLocaleString('en-IN')} rows, encrypted and checked · ${info.kept} kept`
+        : 'Database backup: none made yet. The live server makes one every day.'}
+    </p>
   );
 }
 

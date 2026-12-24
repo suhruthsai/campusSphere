@@ -19,6 +19,11 @@ class UserModel(Base):
     status = Column(String, default="active")
     must_change_password = Column(Boolean, default=False)   # a temporary password was handed out: ask for a new one
     token_version = Column(Integer, default=0)              # bumped on a password change or reset: older logins stop working
+    # Second login step (backend/app/core/totp.py). Optional: each person turns it on under My account.
+    totp_enabled = Column(Boolean, default=False)
+    totp_secret = Column(String, nullable=True)             # encrypted; also set while someone is part-way through setup
+    totp_last_step = Column(Integer, default=0)             # the last code used, so it can't be used twice
+    totp_recovery = Column(String, nullable=True)           # hashes of the unused recovery codes, comma-separated
     joined_at = Column(String, default=lambda: datetime.utcnow().strftime("%Y-%m-%d"))
     last_active = Column(String, default=lambda: datetime.utcnow().strftime("%Y-%m-%d"))
 

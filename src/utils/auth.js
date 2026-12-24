@@ -1,16 +1,18 @@
-// ── auth.js — Real backend auth utilities ─────────────────────────────────────
-import { authApi } from './api.js';
+// ── auth.js — signing in and out, and remembering who is signed in ─────────────
+import { authApi, signedIn, USER_KEY } from './api.js';
 
-const TOKEN_KEY = 'campussphere_token';
-const USER_KEY  = 'campussphere_user';
+const SIGN_OUT_KEY = 'campussphere_signout';   // set while the server hasn't confirmed a sign-out yet
 
-/** Persist auth to localStorage */
-function saveAuth(user, token) {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+// Versions before December 2026 kept the token here, where any script on the page could read it.
+try { localStorage.removeItem('campussphere_token'); } catch { /* storage is off */ }
+
+function remember(user) {
+  const known = { ...user, avatar: user.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() };
+  localStorage.setItem(USER_KEY, JSON.stringify(known));
+  return known;
 }
 
-/** Read stored user from localStorage */
+/** The person signed in last time, shown at once while the server confirms it */
 export function getStoredUser() {
   try {
     const raw = localStorage.getItem(USER_KEY);
@@ -20,58 +22,52 @@ export function getStoredUser() {
   }
 }
 
-/** True when a sign-in token is stored (a guest has none, so there is nothing to wait for) */
-export function hasStoredToken() {
-  try {
-    return Boolean(localStorage.getItem(TOKEN_KEY));
-  } catch {
-    return false;
-  }
+/** True when someone was signed in here (a guest has nothing to wait for) */
+export const hasStoredSession = signedIn;
+
+let signingOut = Promise.resolve();
+
+/** Sign out: this page forgets the person at once, and the server removes the cookie. Only the server can, so if
+ *  it can't be reached now, the next visit tries again. */
+export function signOut() {
+  localStorage.removeItem(USER_KEY);
+  localStorage.setItem(SIGN_OUT_KEY, '1');
+  signingOut = authApi.logout().then(() => localStorage.removeItem(SIGN_OUT_KEY)).catch(() => {});
+  return signingOut;
 }
 
-/** Clear all auth data */
-export function clearAuth() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+async function finishSignIn() {
+  localStorage.removeItem(SIGN_OUT_KEY);
+  return remember(await authApi.me());
 }
 
 /**
- * Attempt login against the real backend.
- * Returns user object on success, throws Error on failure.
+ * First step: email or roll number, and password.
+ * Returns { user } when signed in, or { ticket } when the account also needs its authenticator-app code.
  */
 export async function attemptLogin(email, password) {
-  const { access_token } = await authApi.login(email, password);
-  localStorage.setItem(TOKEN_KEY, access_token);
-
-  // Fetch full profile from /auth/me
-  const user = await authApi.me();
-  const userWithAvatar = {
-    ...user,
-    avatar: user.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
-  };
-  saveAuth(userWithAvatar, access_token);
-  return userWithAvatar;
+  await signingOut;
+  const reply = await authApi.login(email, password);
+  if (reply.second_step) return { ticket: reply.login_ticket };
+  return { user: await finishSignIn() };
 }
 
-/**
- * Validate stored token against /auth/me.
- * Returns user or null if token is invalid/expired.
- */
-export async function validateStoredToken() {
+/** Second step: the code from the app (or a recovery code). Returns the user. */
+export async function attemptCode(ticket, code) {
+  await authApi.loginCode(ticket, code);
+  return finishSignIn();
+}
+
+/** Confirm with the server who is signed in. Returns the user, or null. */
+export async function validateSession() {
+  if (localStorage.getItem(SIGN_OUT_KEY)) await signOut();
+  if (!signedIn()) return null;
   try {
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) return null;
-    const user = await authApi.me();
-    if (!user) return null;
-    const userWithAvatar = {
-      ...user,
-      avatar: user.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
-    };
-    localStorage.setItem(USER_KEY, JSON.stringify(userWithAvatar));
-    return userWithAvatar;
+    return remember(await authApi.me());
   } catch {
-    clearAuth();
-    return null;
+    // A finished session has already been forgotten (see request() in api.js). Anything else, such as the
+    // free server still waking up, is no reason to sign the person out.
+    return getStoredUser();
   }
 }
 

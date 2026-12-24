@@ -1,6 +1,6 @@
 // UserManagement.jsx — Full CRUD user management
 import {
-  Download, Edit2, KeyRound, PlusCircle, Search, Trash2, Upload, Users, X,
+  Download, Edit2, KeyRound, PlusCircle, Search, ShieldOff, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCallback, useState, useEffect, useRef } from 'react';
@@ -134,6 +134,17 @@ export default function UserManagement() {
       alert(`Temporary password for ${res.email}:\n${res.temporary_password}\n\nCopy it now — it won't be shown again. They can change it under My account.`);
     } catch (e) {
       alert(e.message || 'Could not reset the password');
+    }
+  };
+
+  const turnOffSecondStep = async (u) => {
+    if (!window.confirm(`Turn off the second login step for ${u.name}? Do this only when they have lost their phone. They are signed out everywhere.`)) return;
+    try {
+      const res = await authApi.secondStep.offFor(u.id);
+      setUserList((list) => list.map((x) => (x.id === u.id ? { ...x, totp_enabled: false } : x)));
+      alert(res.message);
+    } catch (e) {
+      alert(e.message || 'Could not turn it off');
     }
   };
 
@@ -322,6 +333,12 @@ export default function UserManagement() {
                                   className="rounded-lg border border-white/8 bg-white/4 p-1.5 text-slate-400 hover:text-amber-300 transition">
                             <KeyRound size={12} />
                           </button>
+                          {u.totp_enabled && (
+                            <button onClick={() => turnOffSecondStep(u)} title="Turn off second login step" aria-label={`Turn off second login step for ${u.name}`}
+                                    className="rounded-lg border border-white/8 bg-white/4 p-1.5 text-slate-400 hover:text-amber-300 transition">
+                              <ShieldOff size={12} />
+                            </button>
+                          )}
                           <button onClick={() => setDeleteTarget(u)} title="Delete" aria-label={`Delete ${u.name}`}
                                   className="rounded-lg border border-white/8 bg-white/4 p-1.5 text-slate-400 hover:text-red-400 transition">
                             <Trash2 size={12} />

@@ -28,6 +28,10 @@ ADDED_COLUMNS = {
     "users": [                      # temporary passwords (created accounts, admin resets) must be changed
         ("must_change_password", "BOOLEAN DEFAULT 0"),
         ("token_version", "INTEGER DEFAULT 0"),   # a password change or reset signs out every older login
+        ("totp_enabled", "BOOLEAN DEFAULT FALSE"),   # second login step: authenticator-app codes
+        ("totp_secret", "VARCHAR"),
+        ("totp_last_step", "INTEGER DEFAULT 0"),
+        ("totp_recovery", "VARCHAR"),
     ],
     "admission_documents": [        # joining: the date on a certificate, and copy sets handed in
         ("issued_on", "DATE"),

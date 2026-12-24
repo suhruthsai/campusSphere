@@ -20,6 +20,7 @@ from backend.app.models import institution as _institution_models  # progression
 from backend.app.models import naac as _naac_models  # AQAR register, figures filed on AISHE / NIRF / AICTE
 from backend.app.models import locker as _locker_models  # CampusLocker: documents, share links, access log
 from backend.app.models import college_docs as _college_docs_models  # documents read from the college website
+from backend.app.models import system as _system_models  # database backups made
 from backend.app.core.security import get_password_hash, verify_password
 from backend.app.core.realtime import timetable_manager
 from backend.app.core import storage
@@ -119,6 +120,10 @@ import os as _os
 if _os.getenv("OBE_AUTOMATION", "1") != "0":
     from backend.app.obe.automation import start_scheduler as start_obe_automation
     start_obe_automation()
+# A daily encrypted copy of the database in the file storage
+if settings.backups_on:
+    from backend.app.db.backup import start_scheduler as start_backups
+    start_backups()
 
 
 
@@ -149,7 +154,7 @@ async def relative_redirects(request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=False,  # auth uses Authorization headers, not cookies
+    allow_credentials=False,  # the sign-in cookie is same-origin only: no other site may use it
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -193,25 +198,32 @@ def root():
 
 # ── WebSockets Live Telemetry Stream ──────────────────────────────────────────
 async def _ws_sign_in(websocket: WebSocket):
-    """Sign the socket in with its first frame: {"token": "..."}.
+    """Sign the socket in with its first frame: {"ticket": "..."}, a one-minute ticket from /auth/live-ticket
+    (or {"token": "..."}, a sign-in token, for programs).
 
-    Browsers can't set an Authorization header on a WebSocket, and a token in the query string ends up in
+    The website's socket goes straight to this server's own address, where its sign-in cookie isn't sent.
+    Browsers can't set an Authorization header on a WebSocket either, and a token in the query string ends up in
     the server's access log, the proxy's log and the browser's history. So the socket is accepted first and
     the caller has SIGN_IN_SECONDS to send its token; anything else closes the connection.
     """
-    from backend.app.core.security import _resolve_user
+    from backend.app.core.security import _resolve_user, purpose_user
     await websocket.accept()
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=SIGN_IN_SECONDS)
-        token = json.loads(raw).get("token")
+        frame = json.loads(raw)
+        token, ticket = frame.get("token"), frame.get("ticket")
     except (asyncio.TimeoutError, ValueError, AttributeError, WebSocketDisconnect):
-        token = None
-    if not token:
+        token = ticket = None
+    if not (token or ticket):
         await websocket.close(code=1008)      # policy violation: not signed in
         return None
     db = SessionLocal()
     try:
-        user = _resolve_user(token, db)
+        if ticket:
+            holder = purpose_user(str(ticket), "ws", db)
+            user = {"sub": holder.id, "must_change_password": bool(holder.must_change_password)} if holder else None
+        else:
+            user = _resolve_user(str(token), db)
     finally:
         db.close()
     if not user or user["must_change_password"]:   # temporary passwords get My account only

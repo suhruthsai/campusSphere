@@ -90,7 +90,7 @@ SQLite on my laptop                 +--> Groq (AI model)
 PostgreSQL when deployed            +--> File storage (disk or S3-compatible)
 ```
 
-Deployment plan: Vercel (frontend), Render (backend), Neon (PostgreSQL). Before the interview, check whether the live link works. If it is not live, say "it is set up to deploy on...".
+It is live: Vercel (frontend), Render (backend), Neon (PostgreSQL). Render's free plan can sleep when nobody uses it, so open the site a few minutes before the interview.
 
 ## 5. The 6 modules in detail
 
@@ -100,15 +100,17 @@ Deployment plan: Vercel (frontend), Render (backend), Neon (PostgreSQL). Before 
 
 1. The user enters email or roll number, and password.
 2. The server compares the password with a **bcrypt hash**. The real password is never stored.
-3. The server returns a **JWT**, valid for 24 hours.
-4. The browser sends the token with every request.
-5. The server checks the token **and** loads the user from the database, so a blocked user loses access at once.
+3. If the person turned on the **second step**, they also enter a 6-digit code from an app on their phone.
+4. The server makes a **JWT**, valid for 24 hours, and puts it in an **HttpOnly cookie**. The browser sends it by itself; page scripts can't read it.
+5. On every request the server checks the token **and** loads the user from the database, so a blocked user loses access at once.
 
 **Two levels of role**
 - Account type: student, faculty, staff, admin.
 - Position: HOD, Principal, class in-charge. These are rows in the `approver_assignments` table, because one teacher can hold several positions and they change every year. The mentor is saved in each student's profile.
 
 **Extra protection:** too many wrong passwords are blocked for a time; a password change cancels old tokens; there is no public sign-up.
+
+**The second step (`core/totp.py`):** the phone and the server share one secret, scanned once as a QR code. Every 30 seconds both calculate the same 6 digits from the secret and the clock. Nothing is sent by email or SMS. A code works only once. Five wrong codes and the account must wait. There are 8 recovery codes for a lost phone, and an admin can turn it off. It is optional for now.
 
 ### Module 2: Certificate approvals (your star story)
 
@@ -248,7 +250,17 @@ Staff can see and correct saved answers on the page "Mitra's knowledge". Persona
 
 **Why JWT?** The API is separate from the frontend, and a token is simple to send with each request. I still check the user in the database, so I can block someone at once. The cost is one extra query.
 
-**Where is the token stored? Is that safe?** In localStorage. If an attacker runs JavaScript on the page (XSS), they could steal it. An HttpOnly cookie is safer against that but needs CSRF protection. I would improve this next.
+**Why not Firebase login?** "Firebase would work too, and it can be made private. I kept my own login for three reasons. Only the college creates accounts, so I don't need public sign-up. My roles, such as HOD and Principal, are in my SQL database, so the server has to check them there anyway. And building it taught me hashing, tokens and permissions. For a real launch I would add the college's Google or Microsoft login, and keep my own role checks."
+
+Don't say "with Firebase anyone can log in, so privacy fails". An interviewer will correct it. Firebase only answers **who are you**. **What you may see** is decided by my server, whichever login is used.
+
+**What is weak in your own login?** I must look after passwords myself. The second step is optional, so an admin who doesn't turn it on has only a password. And the limits on wrong passwords are in the server's memory, so they reset when it restarts.
+
+**Where is the token stored? Is that safe?** In an HttpOnly cookie, so a script on the page can't read it. At first I kept it in localStorage, but there an attacker's script (XSS) could steal it, so I moved it. localStorage now has only the person's name, role and similar details, to draw the page quickly.
+
+**Cookies bring CSRF. How do you stop it?** CSRF means another website makes the browser send a request with my cookie. Two things stop it. The cookie is `SameSite=Strict`, so it isn't sent when another site starts the request. And every change must carry a special header, which another website is not allowed to add.
+
+**Does the HttpOnly cookie stop XSS completely?** No. A bad script still can't steal the token, but it could send requests while the page is open. React helps prevent XSS because it shows text as text, not as code.
 
 **Can a student open an admin page by typing the URL?** The frontend blocks the page, but that is only for convenience. The real check is on the server, which returns 403.
 
@@ -262,15 +274,17 @@ Staff can see and correct saved answers on the page "Mitra's knowledge". Persona
 
 **Why WebSocket and not polling?** Polling asks the server again and again. With WebSocket, the server sends a message only when something changes.
 
-**What if two HODs assign the same teacher at the same moment?** Today both checks could pass. That is a race condition. I would fix it with a database constraint or a lock inside a transaction.
+**What if two HODs assign the same teacher at the same moment?** Only one succeeds; the other is told the teacher is taken. "Is the teacher free?" and "save it" are two steps, so two requests could both see "free". That is a race condition. I fixed it with a lock inside the transaction: changes for the same date take turns. My test presses Assign twice at the same moment. It fails without the lock and passes with it.
+
+**What if the database is lost?** The live server saves a copy of the database once a day, on days it is used. It is compressed, encrypted, and read back to check that every row is there. The newest 7 are kept. I tested restoring one into an empty PostgreSQL database, and every row matched. Two limits: up to a day of changes can be lost, and without the encryption key nobody can open a backup.
 
 **How would you handle 10,000 users?** Use PostgreSQL with indexes and paging, fix the pages that run one query per class (the N+1 problem), run several servers, and move the login limits and WebSocket messages to Redis because they are in memory now.
 
-**How did you test it?** With Python test scripts for the backend modules. There are no frontend unit tests yet. (Run the tests before the interview so you can say the current result.)
+**How did you test it?** Backend: 40 Python test suites that call the real API. Frontend: 28 tests with Vitest for login, the second step, page protection and menus. The newest backend tests also run on PostgreSQL. (Run them before the interview so you can say the current result.)
 
 **What was the hardest part?** Suggested: the approval chain, because one person can hold many positions, people change, and old certificates must stay correct.
 
-**What would you improve?** Split the big 3D file, fix the substitution race condition, move the token out of localStorage, add frontend tests.
+**What would you improve?** Split the big 3D file, add the college's Google login, make the second step compulsory for admins, run the tests automatically on every push, and use real college data.
 
 **Did you use AI tools to build it?** Tell the truth. For example: "Yes, I used AI tools for coding. I decided the features and rules, and I can explain how the main modules work." Then be ready to open a file and prove it.
 
@@ -324,7 +338,9 @@ Only 2 days? Do days 1, 2 and 3 on the first day, then sections 6, 7 and 8.
 ## 10. What was checked for this guide
 
 - Checked: the core code of the 6 main modules, the page list, the menus, table row counts, and the saved model's scores.
-- Checked on 24 December 2026, after removing the fake code: the frontend builds and all 32 test suites pass (with the main Python).
-- **Not checked:** the live website and the full demo in a browser.
+- Checked on 24 December 2026, on this computer: the frontend builds, its 28 tests pass, and all 40 backend test suites pass on Python 3.11, the version the live server uses. The double-booking, sign-in and backup tests also pass on PostgreSQL.
+- Checked in a browser with test accounts on a copy of the data: login, the second step, sign-out, the admin's backup note, and turning off the second step for a lost phone.
+- Checked on the live website as a visitor: the home and login pages, Mitra, and that private data asks for a login.
+- **Not checked:** the live pages after login, and the full demo in a browser.
 - Before running the tests in `.venv`, install the missing packages: `pip install -r backend/requirements.txt`.
 - The one-line modules were read only in outline.

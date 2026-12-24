@@ -57,6 +57,9 @@ SUITES = {
     "mitra_records": ["test_mitra_records.py"],             # in-process on a scratch copy, no real AI
     "mitra_answers": ["test_mitra_answers.py"],             # in-process on a scratch copy, no real AI
     "password_reset": ["test_password_reset.py", DB, ENV],
+    "sign_in": ["test_sign_in.py"],                         # in-process on a scratch copy; SIM_PG_URL for PostgreSQL
+    "double_booking": ["test_double_booking.py"],           # in-process on a scratch copy; SIM_PG_URL for PostgreSQL
+    "backup": ["test_backup.py"],                           # in-process on a scratch copy; SIM_PG_URL for PostgreSQL
 }
 
 missing = [p for p in (DB, CREDS, ENV) if not p.exists()]

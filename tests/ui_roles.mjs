@@ -47,10 +47,8 @@ async function visit(page, path) {
 async function check(browser, p) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const user = { ...p.user, avatar: p.user.name.slice(0, 2).toUpperCase() };
-  await ctx.addInitScript(([t, u]) => {
-    localStorage.setItem('campussphere_token', t);
-    localStorage.setItem('campussphere_user', u);
-  }, [p.token, JSON.stringify(user)]);
+  await ctx.addCookies([{ name: 'campussphere_session', value: p.token, url: `${front}/api/v1`, httpOnly: true, sameSite: 'Strict' }]);
+  await ctx.addInitScript((u) => localStorage.setItem('campussphere_user', u), JSON.stringify(user));
   const page = await ctx.newPage();
   const menu = flatten(getNavItems(p.user.role, p.roles)).filter((i) => i.to !== '/');
   const inMenu = new Set(menu.map((i) => i.to));

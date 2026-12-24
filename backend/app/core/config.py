@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
     S3_REGION: str = "auto"                    # R2 uses "auto"
 
+    # Daily encrypted database backups in the file storage (backend/app/db/backup.py). Unset = on in production only.
+    # BACKUP_KEY encrypts them; without it SECRET_KEY does. Keep a copy of that key away from the server.
+    BACKUP_DAILY: Optional[bool] = None
+    BACKUP_KEY: Optional[str] = None
+
+    @property
+    def backups_on(self) -> bool:
+        return self.ENVIRONMENT == "production" if self.BACKUP_DAILY is None else self.BACKUP_DAILY
+
     @property
     def cors_origins(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

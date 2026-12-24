@@ -4,8 +4,11 @@ from datetime import date, datetime
 
 # --- Auth & User ---
 class Token(BaseModel):
-    access_token: str
-    token_type: str
+    """A finished sign-in, or (second_step) a right password still waiting for the authenticator-app code."""
+    access_token: Optional[str] = None      # left out for the website, whose token goes in an HttpOnly cookie
+    token_type: str = "bearer"
+    second_step: bool = False
+    login_ticket: Optional[str] = None      # proves the password step for five minutes; signs nobody in by itself
 
 class UserLogin(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)   # an email, or a student's roll number
@@ -30,6 +33,7 @@ class UserOut(BaseModel):
     department: str
     status: str
     must_change_password: Optional[bool] = False
+    totp_enabled: Optional[bool] = False    # the second login step is on
     joined_at: Optional[str] = None
     last_active: Optional[str] = None
 

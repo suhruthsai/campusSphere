@@ -1,18 +1,21 @@
-// ── Shared API client — auto-attaches JWT, handles 401 ────────────────────────
+// ── Shared API client — signs in with an HttpOnly cookie, handles 401 ────────────────────────
 
 // Backend origin (VITE_API_URL, e.g. https://campussphere-backend.onrender.com). Used for WebSockets only.
 // REST calls go to this site's own /api: Vite proxies it in dev, and vercel.json rewrites it to the backend
 // in production. Same-origin requests work on every Vercel address (production, branch and per-deploy URLs,
 // which the backend's CORS list would otherwise reject with "Failed to fetch") and on mobile networks that
-// block the backend's domain. Set VITE_API_DIRECT=1 to call the backend directly instead.
+// block the backend's domain. The sign-in cookie depends on it too: it is only sent to this site's own address.
 export const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-const BASE_URL = `${import.meta.env.VITE_API_DIRECT === '1' ? API_ORIGIN : ''}/api/v1`;
+const BASE_URL = '/api/v1';
 
 const OFFLINE_MSG = "Can't reach the CampusSphere server right now. If it was idle it may be waking up: try again in a minute.";
 
 /** fetch() with a readable error when the server can't be reached (the browser only says "Failed to fetch"),
  *  and one quiet retry for reads, which covers the free server waking up or restarting. */
-async function apiFetch(url, options = {}) {
+async function apiFetch(url, opts = {}) {
+  // The sign-in cookie goes along by itself. This header tells the server the request comes from our own pages:
+  // another website can't add it, so it can't make changes in a signed-in person's name (CSRF).
+  const options = { ...opts, credentials: 'same-origin', headers: { ...(opts.headers || {}), 'X-CampusSphere': 'web' } };
   const method = (options.method || 'GET').toUpperCase();
   try {
     return await fetch(url, options);
@@ -25,49 +28,51 @@ async function apiFetch(url, options = {}) {
   }
 }
 
-/** Absolute WebSocket URL for a backend path like '/ws/timetable'. The token is deliberately not in
- *  it: a query string ends up in the server's access log, the proxy's log and the browser's history. */
+/** Absolute WebSocket URL for a backend path like '/ws/timetable'. */
 export function wsUrl(path) {
   if (API_ORIGIN) return API_ORIGIN.replace(/^http/, 'ws') + path;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}${path}`;
 }
 
-/** A signed-in WebSocket: connect, then send the token as the first frame (the server allows five
- *  seconds for it). Returns null when nobody is signed in, so callers can skip the socket. */
-export function openSocket(path) {
-  const token = localStorage.getItem('campussphere_token');
-  if (!token) return null;
-  const ws = new WebSocket(wsUrl(path));
-  ws.addEventListener('open', () => ws.send(JSON.stringify({ token })), { once: true });
-  return ws;
+/** Listen for live updates. The socket goes straight to the backend's address, where our cookie isn't sent, so
+ *  fetch a one-minute ticket first and send it as the first frame (never in the address, which gets logged).
+ *  Returns a function that stops listening; does nothing when nobody is signed in. */
+export function listenLive(path, onMessage) {
+  let ws = null;
+  let stopped = !signedIn();
+  if (!stopped) {
+    request('/auth/live-ticket', { method: 'POST' }).then(({ ticket }) => {
+      if (stopped) return;
+      ws = new WebSocket(wsUrl(path));
+      ws.addEventListener('open', () => ws.send(JSON.stringify({ ticket })), { once: true });
+      ws.addEventListener('message', onMessage);
+    }).catch(() => { /* no live updates; the page still works */ });
+  }
+  return () => { stopped = true; ws?.close(); };
 }
 
-const TOKEN_KEY = 'campussphere_token';
+// Who is signed in (name, role): shown at once on the next visit, then checked with the server. It is not a key
+// to anything. The token itself is in a cookie that page scripts can't read.
+export const USER_KEY = 'campussphere_user';
 const AUTH_PAGES = ['/login', '/forgot-password'];
 
-function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
+export function signedIn() {
+  try { return Boolean(localStorage.getItem(USER_KEY)); } catch { return false; }
 }
 
 async function request(path, options = {}) {
-  const token = getToken();
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
-  };
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
 
   const res = await apiFetch(`${BASE_URL}${path}`, {
     ...options,
     headers,
   });
 
-  // 401 with a token on any route except login/register means the session is gone. Without one
+  // 401 while signed in, on any route except login/register, means the session is gone. Otherwise
   // it's a visitor (the public campus at "/") calling a members-only route: just fail that call.
-  if (res.status === 401 && token && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem('campussphere_user');
+  if (res.status === 401 && signedIn() && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
+    localStorage.removeItem(USER_KEY);
     // On the campus ("/") an expired session simply becomes the guest view, with the Sign in button
     if (!AUTH_PAGES.includes(window.location.pathname) && window.location.pathname !== '/') {
       window.location.href = '/login';
@@ -89,6 +94,15 @@ async function request(path, options = {}) {
 // ── Auth ───────────────────────────────────────────────────────────────────────
 export const authApi = {
   login:    (email, password)  => request('/auth/login',    { method: 'POST', body: JSON.stringify({ email, password }) }),
+  /** The second step, for accounts with an authenticator app: the ticket from login plus the 6-digit code. */
+  loginCode:(ticket, code)     => request('/auth/login/code', { method: 'POST', body: JSON.stringify({ login_ticket: ticket, code }) }),
+  logout:   ()                 => request('/auth/logout',   { method: 'POST' }),
+  secondStep: {
+    setup:   (password)        => request('/auth/second-step/setup',   { method: 'POST', body: JSON.stringify({ password }) }),
+    enable:  (code)            => request('/auth/second-step/enable',  { method: 'POST', body: JSON.stringify({ code }) }),
+    disable: (password, code)  => request('/auth/second-step/disable', { method: 'POST', body: JSON.stringify({ password, code }) }),
+    offFor:  (userId)          => request(`/auth/users/${userId}/second-step/off`, { method: 'POST' }),
+  },
   register: (data)             => request('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   me:       ()                 => request('/auth/me'),
   /** What I hold beyond my role (HOD of..., Principal, CoE, no-dues desks), for my menus. */
@@ -102,10 +116,14 @@ export const authApi = {
   /** Forgot password (no login): email a 6-digit code, then set a new password with it. */
   forgotPassword:(login)        => request('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ login }) }),
   resetWithCode:(login, code, password) => request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ login, code, new_password: password }) }),
-  /** Changing the password signs out every other device; this browser keeps going on the fresh token it returns. */
-  changePassword:(current, next) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: current, new_password: next }) })
-    .then((d) => { if (d?.access_token) localStorage.setItem(TOKEN_KEY, d.access_token); return d; }),
+  /** Changing the password signs out every other device; this browser gets a fresh cookie and keeps going. */
+  changePassword:(current, next) => request('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: current, new_password: next }) }),
   deleteUser:(id)              => request(`/auth/users/${id}`, { method: 'DELETE' }),
+};
+
+// ── Database backups (admin) ─────────────────────────────────────────────────
+export const backupsApi = {
+  status: () => request('/backups/status'),
 };
 
 // ── Buildings ──────────────────────────────────────────────────────────────────
@@ -140,7 +158,6 @@ export const aiApi = {
 async function guideFetch(path, options = {}) {
   const res = await apiFetch(`${BASE_URL}/ai/guide${path}`, {
     ...options,
-    headers: { ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(options.headers || {}) },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -185,7 +202,7 @@ export const knowledgeApi = {
     fd.append('title', title || '');
     fd.append('link', link || '');
     const res = await apiFetch(`${BASE_URL}/knowledge/upload`, {
-      method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd,
+      method: 'POST', body: fd,
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
@@ -240,10 +257,8 @@ export const timetableApi = {
   importCsv:   (file, dryRun = false) => {
     const fd = new FormData();
     fd.append('file', file);
-    const token = localStorage.getItem('campussphere_token');
     return apiFetch(`${BASE_URL}/timetable/import/csv?dry_run=${dryRun}`, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: fd,
     }).then(async (r) => {
       const body = await r.json().catch(() => ({}));
@@ -329,7 +344,6 @@ async function uploadFile(path, file, fields = {}) {
   Object.entries(fields).forEach(([k, v]) => { if (v) fd.append(k, v); });
   const res = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
-    headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
     body: fd,
   });
   if (!res.ok) {
@@ -341,9 +355,7 @@ async function uploadFile(path, file, fields = {}) {
 
 /** Fetch an authenticated file as a blob (PDFs, uploaded documents). */
 async function requestBlob(path) {
-  const res = await apiFetch(`${BASE_URL}${path}`, {
-    headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
-  });
+  const res = await apiFetch(`${BASE_URL}${path}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || `HTTP ${res.status}`);
@@ -447,7 +459,7 @@ export const obeApi = {
     if (held_on) fd.append('held_on', held_on);
     fd.append('file', file);
     const res = await apiFetch(`${BASE_URL}/obe/courses/${id}/assessments`, {
-      method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd,
+      method: 'POST', body: fd,
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join('; ') : body.detail) || `HTTP ${res.status}`);
@@ -489,7 +501,7 @@ export const obeApi = {
 async function upload(path, fields) {
   const fd = new FormData();
   Object.entries(fields).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') fd.append(k, v); });
-  const res = await apiFetch(`${BASE_URL}${path}`, { method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd });
+  const res = await apiFetch(`${BASE_URL}${path}`, { method: 'POST', body: fd });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join('; ') : body.detail) || `HTTP ${res.status}`);
   return body;
@@ -545,7 +557,7 @@ export const accreditationApi = {
     Object.entries({ framework, code, programme, year, title, signed }).forEach(([k, v]) => fd.append(k, String(v)));
     fd.append('file', file);
     const res = await apiFetch(`${BASE_URL}/accreditation/workspace/evidence`, {
-      method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd,
+      method: 'POST', body: fd,
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join('; ') : body.detail) || `HTTP ${res.status}`);
@@ -635,7 +647,7 @@ const lockerForm = async (path, fields, file) => {
   const fd = new FormData();
   Object.entries(fields).forEach(([k, v]) => fd.append(k, v ?? ''));
   fd.append('file', file);
-  const res = await apiFetch(`${BASE_URL}${path}`, { method: 'POST', headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {}, body: fd });
+  const res = await apiFetch(`${BASE_URL}${path}`, { method: 'POST', body: fd });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
   return body;

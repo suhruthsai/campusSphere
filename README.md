@@ -171,6 +171,12 @@ Copy `.env.example` to `.env` in the project root and fill in `SECRET_KEY`, `ADM
 - If `ADMIN_PASSWORD` is empty, a random admin password is generated and printed **once** on first startup.
 - The Groq key is used **only by the backend** (`/api/v1/ai/chat`); never expose it as a `VITE_` variable.
 - Login is rate-limited: 5 failed attempts per account per IP (or 20 per IP, or 50 per account overall) lock further attempts for 15 minutes. Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` (Render: `1`) so real client IPs are used.
+- The website keeps its sign-in token in an **HttpOnly, SameSite=Strict cookie**, so page scripts can't read it. Changes
+  made with the cookie must also carry the `X-CampusSphere: web` header (CSRF protection). Scripts and tests that don't
+  send that header get the token in the login reply and use `Authorization: Bearer`.
+- **Second login step (optional):** *My account → Second login step* turns on 6-digit codes from an authenticator app,
+  with 8 recovery codes. An admin can turn it off for someone who lost their phone (*Admin → Users*). The secrets are
+  encrypted with `SECRET_KEY`: if that key changes, everyone who uses the second step has to set it up again.
 - **Forgot password** emails a 6-digit code (10 minutes, one use, 5 guesses) to the address on the account; the
   person sets a new password and every device is signed out. The page never says whether an account exists.
   Set `EMAIL_PROVIDER` to `brevo` or `resend` with `EMAIL_API_KEY` and a verified `EMAIL_FROM`; locally the default
@@ -254,6 +260,33 @@ python tests/run_all.py            # or: python tests/run_all.py roll_list joini
 They create throwaway accounts and records and remove them afterwards. Point them at another server with
 `CAMPUS_API=http://host:port`.
 
+Frontend tests (login, second step, page protection, menus), with no backend needed:
+```bash
+npm test
+```
+
+---
+
+## 💾 Backups
+In production the server saves the whole database once a day as an encrypted file under `backups/` in the file storage,
+reads it back to check it, and keeps the newest 7. A free server sleeps when nobody uses it, so a day without visitors
+has no backup. Admins see the last one at the bottom of their dashboard.
+```bash
+python -m backend.app.db.backup --make                      # one now
+python -m backend.app.db.backup --list
+python -m backend.app.db.backup --check FILE                # is it complete?
+python -m backend.app.db.backup --restore FILE --to URL     # into a new, EMPTY database
+```
+**Keep a copy of the key somewhere other than the server.** Backups are encrypted with `BACKUP_KEY`, or with `SECRET_KEY`
+if `BACKUP_KEY` isn't set. Without that key nobody can open them. Uploaded files are not inside: they are already in the
+file storage.
+
+**Before real use**, remove the generated sample data (attendance, placements, feedback, results...). It shows what would
+go; `--yes` makes a backup and then removes it. Real records and all accounts stay.
+```bash
+python -m backend.app.db.remove_sample_data
+```
+
 ---
 
 ## ☁️ Deployment (free: Vercel + Render + Neon + Backblaze B2)
@@ -311,7 +344,7 @@ the server won't fetch them by itself.
 |---|---|
 | `VITE_API_URL` | The Render service URL, e.g. `https://campussphere-backend.onrender.com` |
 
-The browser then calls the API and WebSockets on Render directly. Redeploy the frontend after changing `VITE_API_URL` (it's baked in at build time).
+The browser calls the API on the site's own address (`vercel.json` passes `/api` on to Render, which the sign-in cookie needs) and opens WebSockets on Render directly. Redeploy the frontend after changing `VITE_API_URL` (it's baked in at build time).
 
 **Docker (any host):**
 ```bash

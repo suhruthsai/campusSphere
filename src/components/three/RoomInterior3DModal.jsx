@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { X, Video, Users, Calendar, GraduationCap, BookOpen, Clock } from 'lucide-react';
-import { classroomsApi, openSocket } from '../../utils/api';
+import { classroomsApi, listenLive } from '../../utils/api';
 
 const TIME_SLOTS = [
   { label: 'Real-Time (Now)', value: '' },
@@ -148,9 +148,7 @@ export default function RoomInterior3DModal({ room, classroomId, simulatedDateTi
   }, [simulatedDateTime]);
 
   useEffect(() => {
-    const ws = openSocket('/ws/timetable');
-    if (!ws) return undefined;              // signed out: no live timetable updates to listen for
-    ws.onmessage = (event) => {
+    return listenLive('/ws/timetable', (event) => {
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'TIMETABLE_UPDATED') {
@@ -162,8 +160,7 @@ export default function RoomInterior3DModal({ room, classroomId, simulatedDateTi
       } catch (e) {
         console.error("Error parsing websocket message", e);
       }
-    };
-    return () => ws.close();
+    });
   }, [cleanId, loadSchedule]);
 
   // Robust Faculty & Subject Resolution

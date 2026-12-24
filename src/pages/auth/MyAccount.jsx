@@ -1,7 +1,8 @@
-// My account: who I'm signed in as, and changing my password (e.g. after the admin gave me a temporary one).
+// My account: who I'm signed in as, changing my password, and the optional second login step.
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import PageTransition from '../../components/PageTransition.jsx';
+import SecondStep from '../../components/auth/SecondStep.jsx';
 import { DashboardHeading } from '../StudentDashboard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { btnPrimary, inputCls, labelCls } from '../../components/services/requestUi.jsx';
@@ -69,6 +70,7 @@ export default function MyAccount() {
         {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{msg.text}</p>}
         <button className={btnPrimary} disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
       </form>
+      {!mustChange && <SecondStep on={!!user?.totp_enabled} onChange={refreshUser} />}
     </PageTransition>
   );
 }

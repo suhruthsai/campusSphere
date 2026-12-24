@@ -2,6 +2,7 @@
 Temporary Faculty Substitution Management — FastAPI Router
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, datetime
@@ -62,6 +63,18 @@ def _sub_to_snapshot(sub: SubstitutionModel) -> dict:
 
 def _broadcast(event_type: str, payload: dict):
     broadcast_timetable({"type": event_type, **payload})
+
+
+def _one_at_a_time(db: Session, day: date) -> None:
+    """Make everyone changing substitutions for the same date take turns, until this request commits.
+
+    "Is this teacher free?" and "save it" are two steps. Without this, two HODs who press Assign at the same
+    moment both see the teacher as free, and both save. The second one now waits here, checks after the first
+    has saved, and is told the teacher is taken. Different dates never wait for each other on Postgres."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:space, :day)"), {"space": 7301, "day": day.toordinal()})
+    else:   # SQLite has one writer at a time: a write that changes nothing takes that turn now
+        db.execute(text("UPDATE substitutions SET id = id WHERE 1 = 0"))
 
 
 def section_department(db: Session, section: str) -> str:
@@ -214,6 +227,7 @@ def create_substitution(payload: SubstitutionCreate, db: Session = Depends(get_d
     if payload.replacement_faculty_id:
         payload.replacement_faculty_name = _replacement(db, payload.replacement_faculty_id).name
 
+    _one_at_a_time(db, payload.date)      # everything below sees what the others have already saved
     existing = db.query(SubstitutionModel).filter(
         SubstitutionModel.classroom_id == payload.classroom_id,
         SubstitutionModel.date == payload.date,
@@ -292,6 +306,8 @@ def update_substitution(sub_id: int, payload: SubstitutionUpdate, db: Session = 
     if not sub:
         raise HTTPException(status_code=404, detail="Substitution not found")
     _require_manager(db, _admin, sub.section)
+    _one_at_a_time(db, sub.date)
+    db.refresh(sub)                       # someone may have changed it while this request waited
     if sub.status != "active":
         raise HTTPException(status_code=400, detail="Cannot edit a cancelled substitution")
 

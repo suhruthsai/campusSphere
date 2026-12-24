@@ -1,7 +1,7 @@
 // ── ProtectedRoute — redirects unauthenticated/unauthorized users ─────────────
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { hasStoredToken } from '../../utils/auth.js';
+import { hasStoredSession } from '../../utils/auth.js';
 
 /**
  * @param {string[]} [allowedRoles] — if provided, user must have one of these roles
@@ -12,10 +12,10 @@ export default function ProtectedRoute({ children, allowedRoles, publicPaths }) 
   const location = useLocation();
   const guestMayStay = publicPaths?.includes(location.pathname);
 
-  // A guest with no stored token has nothing to verify: show the page at once
-  if (!user && guestMayStay && !hasStoredToken()) return children;
+  // A guest who wasn't signed in has nothing to verify: show the page at once
+  if (!user && guestMayStay && !hasStoredSession()) return children;
 
-  // Wait for the stored token to be verified before deciding
+  // Wait for the session to be verified before deciding
   if (loading && !user) return null;
 
   if (!user) {
