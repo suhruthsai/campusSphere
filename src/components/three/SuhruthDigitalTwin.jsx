@@ -1332,8 +1332,7 @@ export default function SuhruthDigitalTwin() {
         scene.add(line);
       };
 
-      // Car park: 4 rows x 15 bays = 60 bays, one per spot in the backend telemetry
-      // (spot_0..spot_59). Rows run east-west; aisles at z -10..-4, 6..12 and 22..28.
+      // Car park: 4 rows x 15 bays = 60 bays. Rows run east-west; aisles at z -10..-4, 6..12 and 22..28.
       const BAY_W = 2.6, BAY_D = 5, X0 = 39.5, BAYS = 15;
       const ROWS = [
         { z0: -4, face: Math.PI }, // nose north, onto the north aisle
@@ -1374,9 +1373,8 @@ export default function SuhruthDigitalTwin() {
       for (let i = 0; i <= 6; i++) paint(69.7 + i * 4.6, -38, 0.12, 12);
       paint(69.7 + 13.8, -44, 27.6, 0.12);
 
-      // The college has no parking sensors, so the bays are a fixed arrangement (the same one the API
-      // uses for driving directions, backend/app/core/state.py): one bay in three is free. Nothing here
-      // pretends to be a live reading, so no car moves on its own.
+      // The college has no parking sensors, so the parked cars are scenery in a fixed arrangement,
+      // one bay in three empty. Nothing here is a live reading, so no car moves on its own.
       const initialStoreSpots = smartParkingSpots.map((s, i) => ({ id: s.id, occupied: i % 3 !== 0 }));
 
       // Create geometry for each spot (bay tint + car)

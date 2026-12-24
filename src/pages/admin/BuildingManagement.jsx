@@ -125,17 +125,6 @@ export default function BuildingManagement() {
                     <p className="text-xs text-slate-500 truncate">{b.type}</p>
                   </div>
 
-                  {/* Occupancy bar */}
-                  <div className="hidden sm:block w-28">
-                    <div className="flex justify-between text-[10px] mb-1">
-                      <span className="text-slate-500">Occupancy</span>
-                      <span style={{ color: b.color }}>{b.occupancy}%</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/8 overflow-hidden">
-                      <div className="h-full rounded-full" style={{ width: `${b.occupancy}%`, background: b.color }} />
-                    </div>
-                  </div>
-
                   {/* Health badge */}
                   <span className="hidden sm:flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold"
                         style={{ background: hs.bg, color: hs.text }}>

@@ -1,0 +1,285 @@
+# CampusSphere: interview guide
+
+Written 24 December 2026 from reading the code. Backend paths start from `backend/app/`, frontend paths from `src/`.
+
+## 1. The main idea
+
+CampusSphere has 76 database tables and about 306 API endpoints. Nobody can explain all of that in an interview, and nobody will ask you to.
+
+**Know 6 modules deeply. Know the others in one line. The fake and unused code has been removed.**
+
+Do not delete working modules. Deleting them takes time and can break the ones you need. Just don't demo them.
+
+## 2. Every module: what to do with it
+
+### Learn deeply (these 6 are "your project")
+
+| # | Module | Why it is good for you |
+|---|---|---|
+| 1 | Login and roles | Every interviewer asks about security |
+| 2 | Certificate approvals with QR check | Your best story: a real problem, clear steps, easy to demo |
+| 3 | Timetable and substitutions | Shows logic: finding clashes between classes |
+| 4 | Attendance | Everyone understands it; has simple maths and rules |
+| 5 | 3D campus and shortest route | Looks great; uses a known algorithm (Dijkstra) |
+| 6 | Mitra, the AI assistant | Shows modern AI used safely |
+
+### Know in one line (mention, don't demo)
+
+| Module | Your one line |
+|---|---|
+| Joining | A new student uploads documents, the office checks them, fees are paid in test mode, then the student is enrolled |
+| Leaving | Seven units clear the student's dues, then certificates and the TC are issued |
+| Document locker | Students keep files and share them by a link that expires and can be cancelled |
+| Placements | Shows drives a student is eligible for and tracks registrations |
+| Notices | Messages sent only to the right department, year or section |
+| Feedback | Anonymous course feedback |
+| Users, rooms, buildings | Admin pages to manage basic data |
+
+### Don't bring up yourself (keep the code)
+
+| Module | If they ask |
+|---|---|
+| Course outcomes (OBE), NAAC, NBA, results, research, institution records | "These are extensions that prepare accreditation reports from data the college already has. My focus was the core modules." |
+| Room utilisation (machine learning) | Use the honest answer in section 7 |
+| Department report, desk turnaround | "Reports built from the same data" |
+
+### Already removed (24 December 2026)
+
+This was fake or unused. It is gone from the branch `cleanup/remove-fake-code`.
+
+| Removed | Why |
+|---|---|
+| Parking and crowd "AI forecast" | Invented numbers with a fake "91% confidence" |
+| Library, crowd and attendance monitoring pages | Random or sample numbers; no menu opened them |
+| Driving route with fake free parking spots | No parking sensors exist. The walking route stays |
+| Occupancy bar on the Buildings admin page | It always showed 0% |
+| Events feature | Empty and not shown on any page |
+| Old labs and telemetry table code | Not used by any page |
+| React Query, `@react-three/fiber`, `@react-three/drei` | Installed but not used |
+
+**The Labs page stays.** It is not empty: it shows the college's 13 labs from the rooms list and timetable.
+
+The parked cars in the 3D campus are only scenery. If asked, say: "There are no parking sensors, so the cars are decoration."
+
+## 3. What to say first
+
+### 30 seconds
+
+> CampusSphere is a web application for a college. Students, teachers, the HOD, the Principal and the office all use the same system. The main problem I picked is paperwork: to get a bonafide certificate, a student walks from desk to desk for signatures. In CampusSphere the student applies online, each approver clicks approve, and the student downloads a PDF with a QR code that anyone can check. It also has timetable, attendance, a 3D campus map and an AI assistant. I used React, FastAPI and a SQL database.
+
+### Add this for 2 minutes
+
+> The frontend is React. It calls REST APIs written in Python with FastAPI. Login uses JWT tokens, and the server checks permission on every protected request. The interesting part is the approval chain. It is not fixed in code for each student. The system finds that student's mentor, class in-charge, HOD and so on, and builds the chain when they apply. The assistant, Mitra, can prepare a request by chat, but only the student can confirm it.
+
+**Be exact about usage.** Say "built for my college" or "a pilot with generated data". Say "used by the college" only if real people are using it today.
+
+## 4. The architecture (practise drawing this)
+
+```
+Browser: React + Vite + Tailwind, Three.js for 3D
+   |  HTTPS, JSON, JWT token        |  WebSocket (timetable changes)
+   v                                v
+FastAPI (Python)
+   |- Router          which URL goes to which function
+   |- Auth            who are you, what may you do
+   |- Pydantic        is the input valid
+   |- Module logic    approvals, attendance, timetable
+   |- SQLAlchemy      Python objects <-> SQL tables
+   v                                |
+SQLite on my laptop                 +--> Groq (AI model)
+PostgreSQL when deployed            +--> File storage (disk or S3-compatible)
+```
+
+Deployment plan: Vercel (frontend), Render (backend), Neon (PostgreSQL). Before the interview, check whether the live link works. If it is not live, say "it is set up to deploy on...".
+
+## 5. The 6 modules in detail
+
+### Module 1: Login and roles
+
+**Files:** `core/security.py`, `core/roles.py`, `api/v1/endpoints/auth.py`, `src/context/AuthContext.jsx`
+
+1. The user enters email or roll number, and password.
+2. The server compares the password with a **bcrypt hash**. The real password is never stored.
+3. The server returns a **JWT**, valid for 24 hours.
+4. The browser sends the token with every request.
+5. The server checks the token **and** loads the user from the database, so a blocked user loses access at once.
+
+**Two levels of role**
+- Account type: student, faculty, staff, admin.
+- Position: HOD, Principal, mentor, class in-charge. These are rows in the `approver_assignments` table, because one teacher can hold several positions and they change every year.
+
+**Extra protection:** too many wrong passwords are blocked for a time; a password change cancels old tokens; there is no public sign-up.
+
+### Module 2: Certificate approvals (your star story)
+
+**Files:** `student_services/catalog.py`, `student_services/workflow.py`, `student_services/pdf.py`, `api/v1/endpoints/services.py`
+
+1. The student picks a certificate and a purpose.
+2. The server checks: profile complete? allowed? same request already open?
+3. `resolve_chain` finds the real approvers. For a bonafide: **mentor → class in-charge → AHOD → HOD → Principal**.
+4. The request is saved with `current_step = 0`.
+5. Only the person at the current step can approve (an admin can step in, and this is recorded). A rejection needs a reason.
+6. After the last approval the status becomes `approved`.
+7. The PDF is made with a QR code. The QR opens a public page that says if the document is valid.
+
+**Status flow:** `awaiting_payment` (only if there is a fee) → `in_review` → `approved`, or `rejected`, or `cancelled`. Exam Cell documents have one more stage, `processing`, before approval. This is called a **state machine**.
+
+**Good points to mention**
+- The nine document types are written as **data**, so most new certificates need a new entry, not new logic.
+- The student's details are **copied** into the request. If the profile changes later, the old certificate does not change.
+- If one person holds two steps in a row, one click completes both.
+
+### Module 3: Timetable and substitutions
+
+**Files:** `api/v1/endpoints/timetable.py`, `api/v1/endpoints/substitutions.py`, `core/realtime.py`
+
+1. Each timetable row has day, start, end, section, subject, teacher, room.
+2. When a teacher is absent, the HOD picks a replacement for **one date**.
+3. The server checks that the replacement is free.
+4. The substitution is stored separately. **The main timetable never changes.**
+5. Open screens update through a WebSocket.
+
+**Learn this line. It is a common question:**
+
+```python
+a.start < b.end and a.end > b.start      # two time periods overlap
+```
+
+Example: 10:00–11:00 and 10:30–11:30 overlap. 10:00–11:00 and 11:00–12:00 do not.
+
+### Module 4: Attendance
+
+**Files:** `attendance/core.py`, `api/v1/endpoints/attendance.py`, `models/attendance.py`
+
+1. The teacher opens the class. Everyone is present by default.
+2. The teacher marks only the absent and late students.
+3. One **session** is saved (class + date) and one **mark** per student.
+4. Teachers can edit for 24 hours. After that it locks.
+
+**Rules:** 75% is the target. 65% to 75% needs condonation. Below 65% is detained. Late counts as attended.
+
+**The maths** (held = 40, attended = 32, target 75%)
+- Percentage = 32 / 40 = 80%
+- Classes you can miss = `floor(32 / 0.75 - 40)` = floor(2.67) = **2**
+- If attended is 28 (70%), classes needed in a row = `ceil((0.75 × 40 - 28) / 0.25)` = **8**
+
+**Database point:** a UNIQUE rule on (class, date) and on (session, roll number) stops duplicate attendance.
+
+### Module 5: 3D campus and shortest route
+
+**Files:** `src/components/three/SuhruthDigitalTwin.jsx`, `src/components/three/sceneOptimizer.js`, `api/v1/endpoints/routing.py`
+
+1. The campus is built with Three.js: a scene, a camera, lights and a renderer.
+2. A click sends an invisible line from the camera (a **raycaster**) to find which building you touched.
+3. Paths are a **graph**: points are nodes, roads are edges, the distance is the weight.
+4. **Dijkstra** finds the shortest path.
+5. To make it faster, still objects with the same material are **merged**, so the graphics card gets fewer draw calls.
+
+**Dijkstra in simple words:** start at distance 0. Always visit the nearest unvisited point. Update its neighbours if this way is shorter. Stop at the destination.
+
+**Weak point to know:** the 3D file is 5,395 lines. Say: "It grew too large. Next I would split it into buildings, controls and navigation."
+
+### Module 6: Mitra, the AI assistant
+
+**Files:** `api/v1/endpoints/guide.py`, `ai/agent.py`, `knowledge/search.py`
+
+1. The user asks a question in English, Hindi or Telugu.
+2. The server sends it to an AI model on Groq with a list of **tools** the model may use.
+3. The model picks a tool, such as "search college information" or "my requests".
+4. **My server** runs the tool with that user's permissions and returns the result.
+5. The model writes the answer. There are at most 4 tool rounds.
+
+**Search:** it uses **BM25**, which ranks pages by matching words. Rare words count more. It does not use a vector database.
+
+**Safety:** Mitra cannot submit a request. It prepares one with a signed token that lasts 15 minutes. The student must tap Confirm, and then all the normal checks run again.
+
+## 6. Questions they will probably ask
+
+**Why FastAPI?** It checks input automatically, creates API documentation at `/docs`, and I needed Python for the AI and PDF parts.
+
+**Why SQL and not MongoDB?** College data is connected: students, sections, subjects, attendance. SQL gives relations, unique rules and transactions.
+
+**Why SQLite and PostgreSQL?** SQLite needs no setup on a laptop. PostgreSQL handles many users writing together. SQLAlchemy lets most of the code stay the same.
+
+**Why JWT?** The API is separate from the frontend, and a token is simple to send with each request. I still check the user in the database, so I can block someone at once. The cost is one extra query.
+
+**Where is the token stored? Is that safe?** In localStorage. If an attacker runs JavaScript on the page (XSS), they could steal it. An HttpOnly cookie is safer against that but needs CSRF protection. I would improve this next.
+
+**Can a student open an admin page by typing the URL?** The frontend blocks the page, but that is only for convenience. The real check is on the server, which returns 403.
+
+**Authentication or authorization?** Authentication is who you are. Authorization is what you may do.
+
+**How do you prevent SQL injection?** SQLAlchemy sends values as parameters, not as part of the SQL text.
+
+**Can someone make a fake certificate?** They can edit a PDF, but the QR page shows the original details from our database. The checker must compare them.
+
+**What if an approver is on leave?** An admin can act on that step, and it is recorded. A request waiting more than 24 hours at one desk is marked late.
+
+**Why WebSocket and not polling?** Polling asks the server again and again. With WebSocket, the server sends a message only when something changes.
+
+**What if two HODs assign the same teacher at the same moment?** Today both checks could pass. That is a race condition. I would fix it with a database constraint or a lock inside a transaction.
+
+**How would you handle 10,000 users?** Use PostgreSQL with indexes and paging, fix the pages that run one query per class (the N+1 problem), run several servers, and move the login limits and WebSocket messages to Redis because they are in memory now.
+
+**How did you test it?** With Python test scripts for the backend modules. There are no frontend unit tests yet. (Run the tests before the interview so you can say the current result.)
+
+**What was the hardest part?** Suggested: the approval chain, because one person can hold many positions, people change, and old certificates must stay correct.
+
+**What would you improve?** Split the big 3D file, fix the substitution race condition, move the token out of localStorage, add frontend tests.
+
+**Did you use AI tools to build it?** Tell the truth. For example: "Yes, I used AI tools for coding. I decided the features and rules, and I can explain how the main modules work." Then be ready to open a file and prove it.
+
+## 7. Be careful: things you must say honestly
+
+| Topic | Say this |
+|---|---|
+| Attendance, placements, feedback data | "Generated pilot data, to test the system at real size" |
+| Room utilisation model | "Trained on 6,647 **simulated** sessions. For rooms with history it is only about 1% better than a simple average. For new classes it is about 31% better. It needs real data before anyone should trust it." |
+| Algorithm name | HistGradientBoosting from scikit-learn. **Not XGBoost** |
+| Payments | "Test mode. No real payment gateway" |
+| Navigation | "It follows a map graph. There is no live traffic or parking data" |
+
+**Your college report has mistakes** (XGBoost, PostgreSQL only, wrong table names, "institutional" training data). If the interviewer may read it, correct it first. The list is in `docs/REPORT_CORRECTIONS.md`.
+
+## 8. The demo (5 minutes)
+
+1. **Student:** log in and show My Day. *(30 sec)*
+2. **Student:** apply for a bonafide. Point at the approval chain. *(1 min)*
+3. **Approver:** approve in a second browser window. *(1 min)*
+4. **Student:** open an already approved certificate and scan its QR. *(1 min)*
+5. **3D campus:** click a building and show a route. *(1 min)*
+6. **Mitra:** ask one question you have tested. *(30 sec)*
+
+Prepare before:
+- Use a request that **you** submitted and approved. Generated pilot certificates always show "not valid".
+- For the QR to open on a phone, the site must be online. On a laptop, open the verify link in the browser instead.
+- Record a video of the demo in case the internet or Mitra fails.
+- Never show the `.env` file or the passwords file on screen.
+
+## 9. Study plan (7 days, about 2 hours a day)
+
+| Day | Do this | You are ready when |
+|---|---|---|
+| 1 | Run the project. Learn sections 3 and 4 | You can draw the architecture without looking |
+| 2 | Login and roles | You can explain what happens from clicking Login to seeing the dashboard |
+| 3 | Certificates: read `workflow.py` slowly | You can tell the full journey of one bonafide |
+| 4 | Timetable and attendance | You can write the overlap check and the attendance maths on paper |
+| 5 | 3D route and Mitra | You can do Dijkstra by hand on 5 points and explain tool calling |
+| 6 | Sections 6 and 7, answers out loud | Each answer takes under one minute |
+| 7 | Full demo twice, mock interview | You finish the demo in 5 minutes |
+
+Only 2 days? Do days 1, 2 and 3 on the first day, then sections 6, 7 and 8.
+
+**How to study one file:** open it, find the main function, write its steps in your own words, change one small thing, see what happens, then undo the change.
+
+**Basics to revise:** React `useState` and `useEffect`; HTTP methods and codes 200, 400, 401, 403, 404, 409; SQL joins, primary and foreign keys, indexes, transactions; hashing and encryption; Git basics.
+
+**If you don't know an answer:** "I haven't worked deeply on that part. I would start by checking..." This is much better than guessing.
+
+## 10. What was checked for this guide
+
+- Checked: the core code of the 6 main modules, the page list, the menus, table row counts, and the saved model's scores.
+- Checked on 24 December 2026, after removing the fake code: the frontend builds and all 32 test suites pass (with the main Python).
+- **Not checked:** the live website and the full demo in a browser.
+- Before running the tests in `.venv`, install the missing packages: `pip install -r backend/requirements.txt`.
+- The one-line modules were read only in outline.

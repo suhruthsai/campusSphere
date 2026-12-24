@@ -1,6 +1,5 @@
 import math
 from fastapi import APIRouter, HTTPException
-from backend.app.core.state import global_state
 
 router = APIRouter()
 
@@ -110,60 +109,14 @@ def dijkstra(start_id, end_id):
     return {"path": path, "distance": dist_map[end_id]}
 
 
-def get_available_parking_spots():
-    spots = global_state.parking_spots
-    # All spots are in the car park on the ground, reached at node 'PK_N'
-    return [{"id": spot["id"], "node": "PK_N"} for spot in spots if not spot.get("occupied", True)]
-
 @router.get("/route")
-def calculate_route(from_id: str, to_id: str, mode: str = "walk"):
-    if mode == "walk":
-        result = dijkstra(from_id, to_id)
-        if not result:
-            raise HTTPException(status_code=404, detail="Route not found")
-        
-        return {
-            "mode": "walk",
-            "path_ids": result["path"],
-            "path_coords": [NODES[nid] for nid in result["path"]],
-            "distance": result["distance"]
-        }
-        
-    elif mode == "drive":
-        # Find nearest available parking to the destination
-        available = get_available_parking_spots()
-        if not available:
-            # Fallback to walk if no parking available
-            return calculate_route(from_id, to_id, mode="walk")
-            
-        # Find which parking node is closest to destination
-        best_parking_node = None
-        best_walk_dist = float('inf')
-        
-        # Test paths from all available parking nodes to the destination
-        for pk in available:
-            walk_route = dijkstra(pk["node"], to_id)
-            if walk_route and walk_route["distance"] < best_walk_dist:
-                best_walk_dist = walk_route["distance"]
-                best_parking_node = pk["node"]
-                
-        if not best_parking_node:
-            raise HTTPException(status_code=404, detail="Could not route to parking")
-            
-        drive_route = dijkstra(from_id, best_parking_node)
-        walk_route = dijkstra(best_parking_node, to_id)
-        
-        if not drive_route or not walk_route:
-            raise HTTPException(status_code=404, detail="Could not route to parking")
-            
-        # Combine the routes
-        # We don't duplicate the parking node in the combined path
-        combined_path_ids = drive_route["path"] + walk_route["path"][1:]
-        
-        return {
-            "mode": "drive",
-            "path_ids": combined_path_ids,
-            "path_coords": [NODES[nid] for nid in combined_path_ids],
-            "distance": drive_route["distance"] + walk_route["distance"],
-            "parking_node": best_parking_node
-        }
+def calculate_route(from_id: str, to_id: str):
+    result = dijkstra(from_id, to_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="Route not found")
+    return {
+        "mode": "walk",
+        "path_ids": result["path"],
+        "path_coords": [NODES[nid] for nid in result["path"]],
+        "distance": result["distance"],
+    }

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from backend.app.core.security import get_current_user
-from backend.app.api.v1.endpoints import locker, accreditation, auth, ai, guide, knowledge, utilization, buildings, monitoring, routing, media, attendance, events, announcements, classrooms, timetable, subjects, faculty_profiles, substitutions, services, joining, leaving, reports, placements, obe, feedback, results, research, institution, naac
+from backend.app.api.v1.endpoints import locker, accreditation, auth, ai, guide, knowledge, utilization, buildings, routing, media, attendance, announcements, classrooms, timetable, subjects, faculty_profiles, substitutions, services, joining, leaving, reports, placements, obe, feedback, results, research, institution, naac
 
 api_router = APIRouter()
 
@@ -28,10 +28,8 @@ api_router.include_router(ai.router,               prefix="/ai",               t
 api_router.include_router(knowledge.router,         prefix="/knowledge",        tags=["Knowledge Base (Mitra)"], dependencies=authed)
 api_router.include_router(utilization.router,      prefix="/ai/utilization",   tags=["Classroom Utilization"], dependencies=authed)
 api_router.include_router(buildings.router,        prefix="/buildings",        tags=["Campus Buildings"],      dependencies=authed)
-api_router.include_router(monitoring.router,       prefix="/monitoring",       tags=["IoT & Analytics"],       dependencies=authed)
 api_router.include_router(media.router,            prefix="/media",            tags=["Room Media"],            dependencies=authed)
 api_router.include_router(attendance.router,       prefix="/attendance",       tags=["Attendance"],            dependencies=authed)
-api_router.include_router(events.router,           prefix="/events",           tags=["Campus Events"],         dependencies=authed)
 api_router.include_router(announcements.router,    prefix="/announcements",    tags=["Announcements"],         dependencies=authed)
 api_router.include_router(classrooms.router,       prefix="/classrooms",       tags=["Classrooms"],            dependencies=authed)
 api_router.include_router(timetable.router,        prefix="/timetable",        tags=["Timetable"],             dependencies=authed)

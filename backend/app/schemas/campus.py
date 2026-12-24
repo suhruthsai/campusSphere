@@ -54,17 +54,6 @@ class BuildingOut(BaseModel):
     class Config:
         from_attributes = True
 
-# --- AI ---
-class ForecastRequest(BaseModel):
-    module: str
-    days_ahead: int = 1
-
-class ForecastResponse(BaseModel):
-    module: str
-    forecast_values: List[float]
-    confidence_score: float
-    insights: str
-
 # --- Classroom ---
 class ClassroomCreate(BaseModel):
     id: str

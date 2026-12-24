@@ -223,9 +223,6 @@ async def _ws_sign_in(websocket: WebSocket):
 SIGN_IN_SECONDS = 5
 
 
-# There is no /ws/telemetry socket: it used to stream invented parking occupancy and a made-up
-# "active users" count. The car park is a fixed arrangement in core/state.py until real sensors exist.
-
 # ── WebSockets Timetable Updates ──────────────────────────────────────────────
 
 @app.websocket("/ws/timetable")

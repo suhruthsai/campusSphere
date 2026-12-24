@@ -49,7 +49,7 @@ export default function Navigation() {
     if (!toId || !fromId) return;
     if (toId === fromId) { setError('Start and destination are the same place.'); return; }
     try {
-      const r = await buildingsApi.route(fromId, toId, 'walk');
+      const r = await buildingsApi.route(fromId, toId);
       setRoute({ from: fromId, to: toId, meters: Math.round(r.distance), minutes: Math.max(1, Math.round(r.distance / WALK_SPEED / 60)), room });
     } catch (e) {
       setError(e.message || 'No walking route found');

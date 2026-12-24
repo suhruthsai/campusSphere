@@ -45,7 +45,6 @@ class BuildingModel(Base):
 
     # Relationships
     rooms = relationship("RoomMediaModel", back_populates="building", cascade="all, delete-orphan")
-    events = relationship("CampusEventModel", back_populates="building", cascade="all, delete-orphan")
 
 class ClassroomModel(Base):
     __tablename__ = "classrooms"
@@ -60,28 +59,6 @@ class ClassroomModel(Base):
     status = Column(String, default="available")
     type = Column(String, default="Lecture Hall")
     location_type = Column(String, default="CLASSROOM")
-
-class LabModel(Base):
-    __tablename__ = "labs"
-
-    id = Column(String, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    building = Column(String, ForeignKey("buildings.id", ondelete="SET NULL"), nullable=True)
-    floor = Column(Integer, default=1)
-    capacity = Column(Integer, default=30)
-    occupancy = Column(Integer, default=0)
-    status = Column(String, default="available")
-    color = Column(String, default="#00FFB3")
-    equipment = Column(JSON, default=list)
-    reservations = Column(JSON, default=list)
-
-class TelemetryLogModel(Base):
-    __tablename__ = "telemetry_logs"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    module = Column(String, nullable=False) # e.g. parking_and_users, crowd, attendance
-    data = Column(JSON, nullable=False)
-    timestamp = Column(DateTime, default=datetime.utcnow)
 
 # ─── New Models ────────────────────────────────────────────────────────────────
 
@@ -138,26 +115,6 @@ class ClassSessionLogModel(Base):
     created_at         = Column(DateTime, default=datetime.utcnow)
 
     __table_args__ = (Index("ix_session_entry_date", "timetable_entry_id", "date", unique=True),)
-
-
-class CampusEventModel(Base):
-    """Scheduled campus events in rooms or halls."""
-    __tablename__ = "campus_events"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    title = Column(String, nullable=False)
-    description = Column(Text, nullable=True)
-    building_id = Column(String, ForeignKey("buildings.id", ondelete="SET NULL"), nullable=True, index=True)
-    room_label = Column(String, nullable=True)           # e.g. "KVR Conference Hall"
-    event_type = Column(String, default="academic")      # "academic" | "cultural" | "sports" | "seminar"
-    start_datetime = Column(DateTime, nullable=False)
-    end_datetime = Column(DateTime, nullable=False)
-    organizer = Column(String, nullable=True)
-    max_attendees = Column(Integer, default=100)
-    is_public = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    building = relationship("BuildingModel", back_populates="events")
 
 
 class SignInEventModel(Base):

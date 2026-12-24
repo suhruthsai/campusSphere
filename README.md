@@ -152,7 +152,7 @@ src/
 ├── components/three/     # SuhruthDigitalTwin.jsx (3D campus), twinExtras.js, room walkthrough
 ├── components/services/  # Service counter, request timeline
 ├── components/joining/   # Joining UI, test checkout
-├── pages/                # Dashboards, services, joining, leaving, navigation, admin, AI, monitoring
+├── pages/                # Dashboards, services, joining, leaving, navigation, admin, room utilisation
 ├── store/                # Zustand store (camera flights, chat, route requests)
 ├── utils/                # API client, campus helpers
 └── App.jsx               # Routes (role-guarded)

@@ -115,8 +115,8 @@ export const buildingsApi = {
   update: (id, data) => request(`/buildings/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   remove: (id)       => request(`/buildings/${id}`, { method: 'DELETE' }),
   get:    (id) => request(`/buildings/${id}`),
-  route:  (fromId, toId, mode = 'walk') =>
-    request('/buildings/route?' + new URLSearchParams({ from_id: fromId, to_id: toId, mode })),
+  route:  (fromId, toId) =>
+    request('/buildings/route?' + new URLSearchParams({ from_id: fromId, to_id: toId })),
 };
 
 // ── Classroom utilization (ML forecast + recommendations) ──────────────────────
