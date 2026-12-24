@@ -195,7 +195,8 @@ def unsupported_dates(reply: str, evidence: list) -> list:
             digits = "|".join(rf"(?<!\d)0?{int(d)}(?!\d)" for d in (day, year) if d)
             near = re.search(rf"(?:{digits})\W{{0,4}}(?:st|nd|rd|th|of|\W){{0,3}}{month}|{month}\W{{0,4}}(?:\d{{1,2}}\W{{1,3}})?(?:{digits})", said, re.I)
             d, y = (rf"0?{int(day)}" if day else r"\d{1,2}"), (rf"(?:{year}|{year[2:]})" if year else r"\d{2,4}")
-            written = re.search(rf"(?<!\d){d}\s?[-./]\s?0?{number}\s?[-./]\s?{y}(?!\d)|{year or r'20\d\d'}-0?{number}-{d}(?!\d)", said)
+            full_year = year or r"20\d\d"        # kept outside the f-string: Python 3.11 (the live server) allows no backslash there
+            written = re.search(rf"(?<!\d){d}\s?[-./]\s?0?{number}\s?[-./]\s?{y}(?!\d)|{full_year}-0?{number}-{d}(?!\d)", said)
             if not near and not written:
                 wrong.append(m.group().strip())
     return wrong
